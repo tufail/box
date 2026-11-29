@@ -46,6 +46,7 @@ const BASE_ICONS = [
 	"endurance-support",
 	"energy-support",
 	"fast-absorption",
+	"fat-free",
 	"focus-support",
 	"gluten-free",
 	"gmp-certified",
@@ -53,6 +54,7 @@ const BASE_ICONS = [
 	"informed-choice-certified",
 	"isoleucine",
 	"l-citrulline",
+	"lactose-free",
 	"leucine",
 	"magnesium",
 	"mixes-easily",
@@ -91,6 +93,17 @@ const ICON_ALIASES: Record<string, string> = {
 	"soya-free": "soy-free",
 	"mixes-instantly": "mixes-easily",
 	"type": "protein-type", // "creatine-type" etc.
+	"3rd-party-tested": "third-party-tested",
+	"informed-sport-tested": "informed-choice-certified",
+	"informed-sport": "informed-choice-certified",
+	"nsf-certification": "third-party-tested",
+	"nsf-certified": "third-party-tested",
+	"energy": "energy-support",
+	"no-artificial-colors": "clean-label",
+	"no-artificial-colours": "clean-label",
+	"no-artificial-sweeteners": "clean-label",
+	"no-artificial-flavors": "clean-label",
+	"no-artificial-flavours": "clean-label",
 };
 
 // Longest first, so the most specific name wins.
