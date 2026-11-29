@@ -858,6 +858,80 @@ function GalleryLightbox({ images, vendureBase, name, initialIndex, onClose }: {
 	);
 }
 
+// ── Nutrition Facts panel ───────────────────────────────────────────────────
+// Some variants carry several facts tables (e.g. per flavour or per serving
+// size), which made this right-hand panel much taller than the Description
+// card beside it. When there are 2+ tables AND the panel is taller than that
+// card, it collapses to the card's height (never cutting into the first
+// table) with a "Show more" toggle. Measured after mount, so the server HTML
+// is the full panel and all text stays in the DOM for crawlers either way.
+// On mobile the card sits above, so the cap is just the end of the first table.
+// Collapse only when it would hide at least this much, so the button never
+// reveals just a line or two.
+const NUTRITION_MIN_HIDDEN = 80;
+
+function NutritionFacts({ html }: { html: string }) {
+	const locale = getLocaleFromPathname(useLocation().pathname);
+	const contentRef = useRef<HTMLDivElement>(null);
+	const [limit, setLimit] = useState<number | null>(null);
+	const [expanded, setExpanded] = useState(false);
+
+	useEffect(() => {
+		setExpanded(false);
+		const el = contentRef.current;
+		if (!el) return;
+		const left = el.closest("[data-pdp-info-grid]")?.firstElementChild as HTMLElement | null;
+		const measure = () => {
+			const tables = el.querySelectorAll("table");
+			if (tables.length < 2) return setLimit(null);
+			const firstTableEnd = tables[0].getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+			const wide = window.matchMedia("(min-width: 1024px)").matches;
+			const cap = Math.ceil(Math.max(firstTableEnd + 12, wide && left ? left.offsetHeight : 0));
+			setLimit(el.scrollHeight > cap + NUTRITION_MIN_HIDDEN ? cap : null);
+		};
+		measure();
+		// Re-measure when the left card changes height (tab switch, Q&A loads)
+		// or images/fonts inside the panel settle.
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		if (left) ro.observe(left);
+		window.addEventListener("resize", measure);
+		return () => {
+			ro.disconnect();
+			window.removeEventListener("resize", measure);
+		};
+	}, [html]);
+
+	const collapsed = limit !== null && !expanded;
+	const label = expanded ? (locale === "ar" ? "عرض أقل" : "Show less") : locale === "ar" ? "عرض المزيد" : "Show more";
+
+	return (
+		<div>
+			<div className="relative">
+				{/* prose-sm renders tables at 12px but paragraphs/lists at 14px, so
+				    the Ingredients/Allergen text looked bigger than the facts table.
+				    Paragraphs and list items match the table size; headings unchanged. */}
+				<div ref={contentRef} className={`prose prose-sm max-w-none prose-p:text-xs prose-p:leading-relaxed prose-li:text-xs prose-li:leading-relaxed ${collapsed ? "overflow-hidden" : ""}`} style={collapsed ? { maxHeight: limit } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+				{collapsed && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-100 to-transparent" aria-hidden="true" />}
+			</div>
+			{limit !== null && (
+				<button
+					type="button"
+					onClick={() => {
+						if (expanded) contentRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+						setExpanded((v) => !v);
+					}}
+					aria-expanded={expanded}
+					className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-gray-300 bg-white px-4 py-1.5 text-xs font-semibold text-gray-800 hover:border-black transition-colors"
+				>
+					{label}
+					<ChevronDown size={14} className={`transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} />
+				</button>
+			)}
+		</div>
+	);
+}
+
 // ── Product info tabs (Description / Full Specs / Warnings) ────────────────
 
 function ProductInfoTabs({ description, warnings, productId, productSlug, productVariantId, initialQuestions, initialQuestionsTotal }: { description: string; warnings: string; productId: string; productSlug: string; productVariantId: string | null; initialQuestions: ProductQuestionItem[]; initialQuestionsTotal: number }) {
@@ -1682,7 +1756,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 					const disclaimer = product.customFields?.disclaimer ?? "";
 					if (!product.description && !nutritionInfo && !disclaimer) return null;
 					return (
-						<div className="mt-4 md:mt-12 grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-10 items-start">
+						<div data-pdp-info-grid className="mt-4 md:mt-12 grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-10 items-start">
 							<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
 								<ProductInfoTabs description={variantInfo ? `${variantInfo}${product.description ? ` ${product.description}` : ""}` : (product.description ?? "")} warnings={disclaimer} productId={product.id} productSlug={product.slug} productVariantId={activeVariant?.id ?? null} initialQuestions={initialQuestions} initialQuestionsTotal={initialQuestionsTotal} />
 							</div>
@@ -1693,7 +1767,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									{/* prose-sm renders tables at 12px but paragraphs/lists at 14px, so
 									    the Ingredients/Allergen text looked bigger than the facts table.
 									    Paragraphs and list items match the table size; headings unchanged. */}
-									<div className="prose prose-sm max-w-none prose-p:text-xs prose-p:leading-relaxed prose-li:text-xs prose-li:leading-relaxed" dangerouslySetInnerHTML={{ __html: nutritionInfo }} />
+									<NutritionFacts html={nutritionInfo} />
 								</div>
 							)}
 						</div>
