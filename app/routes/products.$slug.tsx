@@ -1690,7 +1690,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 							{/* Nutrition Facts */}
 							{nutritionInfo && (
 								<div className="lg:sticky lg:top-6">
-									<div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: nutritionInfo }} />
+									{/* prose-sm renders tables at 12px but paragraphs/lists at 14px, so
+									    the Ingredients/Allergen text looked bigger than the facts table.
+									    Paragraphs and list items match the table size; headings unchanged. */}
+									<div className="prose prose-sm max-w-none prose-p:text-xs prose-p:leading-relaxed prose-li:text-xs prose-li:leading-relaxed" dangerouslySetInnerHTML={{ __html: nutritionInfo }} />
 								</div>
 							)}
 						</div>
