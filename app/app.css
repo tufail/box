@@ -248,3 +248,69 @@ iframe.skiptranslate,
 	body { top: 0 !important; overflow-x: clip !important; }
 	html { overflow-x: clip !important; }
 }
+
+/* ── Nutrition / Supplement Facts panel (product page) ──────────────────────
+   Classic printed-label look for the admin-entered HTML (headings, paragraphs,
+   tables in any of the shapes the editor produces: thead/th, or th used as
+   row labels with <p> inside cells). Unlayered on purpose so it wins over the
+   typography plugin's prose table styles. The box itself (white, black border)
+   is on the wrapper in NutritionFacts so the collapse fade sits inside it. */
+.nutrition-label {
+	color: #111;
+	font-size: 12px;
+	line-height: 1.45;
+}
+.nutrition-label > :first-child { margin-top: 0; }
+.nutrition-label > :last-child { margin-bottom: 0; }
+/* Panel title ("Nutrition Facts", "Supplement Facts", ...) */
+.nutrition-label > :is(h1, h2, h3, h4, h5):first-child {
+	font-family: var(--font-heading);
+	font-size: 1.75rem;
+	font-weight: 900;
+	line-height: 1.1;
+	letter-spacing: -0.01em;
+	margin-bottom: 0.4rem;
+	color: #000;
+}
+/* Later section headings (e.g. amino acid profile, ingredients) */
+.nutrition-label :is(h1, h2, h3, h4, h5):not(:first-child) {
+	font-family: var(--font-heading);
+	font-size: 1rem;
+	font-weight: 800;
+	margin: 1rem 0 0.35rem;
+	color: #000;
+}
+.nutrition-label p { font-size: 12px; margin: 0.2rem 0; }
+.nutrition-label strong { color: #000; font-weight: 700; }
+.nutrition-label :is(ul, ol) { font-size: 12px; margin: 0.25rem 0; }
+.nutrition-label table {
+	width: 100%;
+	margin: 0.6rem 0;
+	border-collapse: collapse;
+	font-size: 13px;
+	border-top: 8px solid #000;
+	border-bottom: 4px solid #000;
+}
+.nutrition-label :is(th, td) {
+	padding: 0.3rem 0.25rem;
+	border: 0;
+	border-bottom: 1px solid #9ca3af;
+	vertical-align: top;
+	text-align: start;
+	font-weight: 400;
+	color: #111;
+}
+.nutrition-label tr:last-child > :is(th, td) { border-bottom: 0; }
+.nutrition-label :is(th, td) p { margin: 0; font-size: inherit; }
+/* Column header row: bold, black rule under it */
+.nutrition-label thead :is(th, td),
+.nutrition-label tbody tr:first-child:has(> th + th) > * {
+	font-weight: 700;
+	color: #000;
+	border-bottom: 1px solid #000;
+}
+/* Row label cells written as <th> stay semi-bold, like the main nutrient rows on a label */
+.nutrition-label tbody th { font-weight: 600; }
+/* Value columns right-aligned on ordinary facts tables; wide multi-pair tables
+   (e.g. three amino-acid name/value pairs) keep everything start-aligned. */
+.nutrition-label table:not(:has(tr > :nth-child(5))) tr > :not(:first-child) { text-align: end; white-space: nowrap; }

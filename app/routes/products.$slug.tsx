@@ -886,7 +886,10 @@ function NutritionFacts({ html }: { html: string }) {
 			if (tables.length < 2) return setLimit(null);
 			const firstTableEnd = tables[0].getBoundingClientRect().bottom - el.getBoundingClientRect().top;
 			const wide = window.matchMedia("(min-width: 1024px)").matches;
-			const cap = Math.ceil(Math.max(firstTableEnd + 12, wide && left ? left.offsetHeight : 0));
+			// The box's padding + border sit outside the content, so take them off the
+			// card height to make the box (not just its text) end level with the card.
+			const boxExtra = (el.parentElement?.offsetHeight ?? 0) - el.offsetHeight;
+			const cap = Math.ceil(Math.max(firstTableEnd + 12, wide && left ? left.offsetHeight - boxExtra : 0));
 			setLimit(el.scrollHeight > cap + NUTRITION_MIN_HIDDEN ? cap : null);
 		};
 		measure();
@@ -907,12 +910,11 @@ function NutritionFacts({ html }: { html: string }) {
 
 	return (
 		<div>
-			<div className="relative">
-				{/* prose-sm renders tables at 12px but paragraphs/lists at 14px, so
-				    the Ingredients/Allergen text looked bigger than the facts table.
-				    Paragraphs and list items match the table size; headings unchanged. */}
-				<div ref={contentRef} className={`prose prose-sm max-w-none prose-p:text-xs prose-p:leading-relaxed prose-li:text-xs prose-li:leading-relaxed ${collapsed ? "overflow-hidden" : ""}`} style={collapsed ? { maxHeight: limit } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
-				{collapsed && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-100 to-transparent" aria-hidden="true" />}
+			{/* Printed-label look: white box, black border; the table/heading styling
+			    is .nutrition-label in app.css (applies to whatever HTML the admin entered). */}
+			<div className="relative bg-white border border-black p-4">
+				<div ref={contentRef} className={`prose prose-sm max-w-none nutrition-label ${collapsed ? "overflow-hidden" : ""}`} style={collapsed ? { maxHeight: limit } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+				{collapsed && <div className="pointer-events-none absolute inset-x-px bottom-px h-16 bg-gradient-to-t from-white to-transparent" aria-hidden="true" />}
 			</div>
 			{limit !== null && (
 				<button
