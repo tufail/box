@@ -72,16 +72,22 @@ function QuestionRow({ q, locale, t }: { q: ProductQuestionItem; locale: Locale;
 				<MessageCircleQuestion size={16} className="text-gray-400 mt-0.5 shrink-0" />
 				<div className="min-w-0 flex-1">
 					<p className="text-sm font-medium text-gray-900">{q.questionText}</p>
-					<div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-400">
-						<span>{q.askerName ?? t.answeredBy}</span>
-						<span>·</span>
-						<span>{formatDate(q.createdAt, locale)}</span>
-						{q.isVerifiedPurchase && (
-							<span className="flex items-center gap-1 text-emerald-600 font-medium">
-								<BadgeCheck size={12} /> {t.verifiedPurchase}
-							</span>
-						)}
-					</div>
+					{/* Store-written FAQ entries (no asker) show no byline or date: they're
+					    evergreen product facts, and a "NutriBox Team · <date>" line under the
+					    question made them look like an old customer thread. Customer
+					    questions keep the asker's name and date. */}
+					{q.askerName && (
+						<div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-gray-400">
+							<span>{q.askerName}</span>
+							<span>·</span>
+							<span>{formatDate(q.createdAt, locale)}</span>
+							{q.isVerifiedPurchase && (
+								<span className="flex items-center gap-1 text-emerald-600 font-medium">
+									<BadgeCheck size={12} /> {t.verifiedPurchase}
+								</span>
+							)}
+						</div>
+					)}
 				</div>
 			</div>
 			<div className="ms-6 mt-2">
