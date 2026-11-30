@@ -4,7 +4,7 @@ import { useSession } from "~/context/SessionContext";
 import Link from "~/components/LocaleLink";
 import type { ProductQuestionItem } from "~/graphql/question";
 import { getLocaleFromPathname, type Locale } from "~/lib/i18n";
-import { MessageCircleQuestion, BadgeCheck, ChevronDown } from "lucide-react";
+import { MessageCircleQuestion, BadgeCheck, ChevronDown, Quote } from "lucide-react";
 
 const MIN_LENGTH = 5;
 const MAX_LENGTH = 500;
@@ -92,12 +92,16 @@ function QuestionRow({ q, locale, t }: { q: ProductQuestionItem; locale: Locale;
 			</div>
 			<div className="ms-6 mt-2">
 				{q.answerText ? (
-					<p className="text-sm text-gray-700 leading-relaxed">
-						{/* "NutriBox Team:" marks the store's reply to a customer; on a
-						    store-written FAQ entry it's redundant, so it's left off there. */}
-						{q.askerName && <span className="font-semibold text-gray-900">{t.answeredBy}: </span>}
-						{q.answerText}
-					</p>
+					// Answer shown as a quote: icon in front, italic text.
+					<div className="flex items-start gap-2">
+						<Quote size={14} className="text-gray-400 mt-1 shrink-0 rtl:-scale-x-100" aria-hidden="true" />
+						<p className="text-sm text-gray-700 leading-relaxed italic">
+							{/* "NutriBox Team:" marks the store's reply to a customer; on a
+							    store-written FAQ entry it's redundant, so it's left off there. */}
+							{q.askerName && <span className="font-semibold not-italic text-gray-900">{t.answeredBy}: </span>}
+							{q.answerText}
+						</p>
+					</div>
 				) : (
 					<p className="text-xs text-gray-400 italic">{t.notYetAnswered}</p>
 				)}
