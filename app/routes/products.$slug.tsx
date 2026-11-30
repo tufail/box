@@ -869,6 +869,10 @@ function GalleryLightbox({ images, vendureBase, name, initialIndex, onClose }: {
 // Collapse only when it would hide at least this much, so the button never
 // reveals just a line or two.
 const NUTRITION_MIN_HIDDEN = 80;
+// An inline border (any side), background or font-family anywhere in the panel
+// means the admin designed it; border-collapse / min-width / text-align alone
+// are what the rich-text editor emits and don't count.
+const DESIGNED_PANEL = /style="[^"]*(?<![\w-])(border(-(top|right|bottom|left))?|background(-color)?|font-family)\s*:/i;
 
 function NutritionFacts({ html }: { html: string }) {
 	const locale = getLocaleFromPathname(useLocation().pathname);
@@ -906,15 +910,20 @@ function NutritionFacts({ html }: { html: string }) {
 	}, [html]);
 
 	const collapsed = limit !== null && !expanded;
+	// Admin already styled this panel itself (its own borders, background or fonts)?
+	// Editor-generated min-width/text-align styles don't count; those panels are plain.
+	const designed = DESIGNED_PANEL.test(html);
 	const label = expanded ? (locale === "ar" ? "عرض أقل" : "Show less") : locale === "ar" ? "عرض المزيد" : "Show more";
 
 	return (
 		<div>
-			{/* Printed-label look: white box, black border; the table/heading styling
-			    is .nutrition-label in app.css (applies to whatever HTML the admin entered). */}
-			<div className="relative bg-white border border-black p-4">
-				<div ref={contentRef} className={`prose prose-sm max-w-none nutrition-label ${collapsed ? "overflow-hidden" : ""}`} style={collapsed ? { maxHeight: limit } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
-				{collapsed && <div className="pointer-events-none absolute inset-x-px bottom-px h-16 bg-gradient-to-t from-white to-transparent" aria-hidden="true" />}
+			{/* Plain panels get the printed-label look: white box, black border, and the
+			    .nutrition-label table/heading styling in app.css. Panels the admin already
+			    designed (inline border/background/font, e.g. a brand-coloured label) are
+			    shown exactly as authored, so they don't end up as a box inside a box. */}
+			<div className={designed ? "relative" : "relative bg-white border border-black p-4"}>
+				<div ref={contentRef} className={`prose prose-sm max-w-none ${designed ? "prose-p:text-xs prose-p:leading-relaxed prose-li:text-xs prose-li:leading-relaxed" : "nutrition-label"} ${collapsed ? "overflow-hidden" : ""}`} style={collapsed ? { maxHeight: limit } : undefined} dangerouslySetInnerHTML={{ __html: html }} />
+				{collapsed && <div className={`pointer-events-none absolute bottom-px h-16 bg-gradient-to-t to-transparent ${designed ? "inset-x-0 from-stone-100" : "inset-x-px from-white"}`} aria-hidden="true" />}
 			</div>
 			{limit !== null && (
 				<button
