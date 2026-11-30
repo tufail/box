@@ -265,7 +265,7 @@ iframe.skiptranslate,
 /* Panel title ("Nutrition Facts", "Supplement Facts", ...) */
 .nutrition-label > :is(h1, h2, h3, h4, h5):first-child {
 	font-family: var(--font-heading);
-	font-size: 1.75rem;
+	font-size: 1.5rem;
 	font-weight: 900;
 	line-height: 1.1;
 	letter-spacing: -0.01em;
@@ -275,7 +275,7 @@ iframe.skiptranslate,
 /* Later section headings (e.g. amino acid profile, ingredients) */
 .nutrition-label :is(h1, h2, h3, h4, h5):not(:first-child) {
 	font-family: var(--font-heading);
-	font-size: 1rem;
+	font-size: 0.875rem;
 	font-weight: 800;
 	margin: 1rem 0 0.35rem;
 	color: #000;
@@ -287,7 +287,7 @@ iframe.skiptranslate,
 	width: 100%;
 	margin: 0.6rem 0;
 	border-collapse: collapse;
-	font-size: 13px;
+	font-size: 12px;
 	border-top: 8px solid #000;
 	border-bottom: 4px solid #000;
 }
