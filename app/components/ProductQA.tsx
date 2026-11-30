@@ -93,7 +93,9 @@ function QuestionRow({ q, locale, t }: { q: ProductQuestionItem; locale: Locale;
 			<div className="ms-6 mt-2">
 				{q.answerText ? (
 					<p className="text-sm text-gray-700 leading-relaxed">
-						<span className="font-semibold text-gray-900">{t.answeredBy}: </span>
+						{/* "NutriBox Team:" marks the store's reply to a customer; on a
+						    store-written FAQ entry it's redundant, so it's left off there. */}
+						{q.askerName && <span className="font-semibold text-gray-900">{t.answeredBy}: </span>}
 						{q.answerText}
 					</p>
 				) : (
