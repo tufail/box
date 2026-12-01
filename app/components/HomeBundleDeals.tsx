@@ -73,13 +73,13 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 	];
 
 	return (
-		<Link to={href} className="group bg-white rounded-2xl p-3 sm:p-4 flex flex-col h-full border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
-			{/* Square image area like ProductCard, badges floating over it. The
-			    bundle's own image (admin "Image" field) fills it when set;
-			    otherwise the products themselves as an "A + B + C" row. */}
-			<div className="relative aspect-square flex items-center justify-center px-2 mb-3">
-				<span className="absolute top-0 start-0 z-10 bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleSavings(bundle, locale)}</span>
-				<span className="absolute top-0 end-0 z-10 bg-white rounded-full px-2 py-1 shadow-sm text-[11px] font-semibold text-gray-800">{t.items(thumbs.length)}</span>
+		<Link to={href} className="group bg-white rounded-2xl flex flex-col h-full border border-gray-100 shadow-sm hover:shadow-md transition-shadow overflow-hidden">
+			{/* Edge-to-edge square image area like the /bundles page card, badges
+			    floating over it. The bundle's own image (admin "Image" field) fills
+			    it when set; otherwise the products themselves as an "A + B + C" row. */}
+			<div className="relative aspect-square flex items-center justify-center bg-gray-50 overflow-hidden">
+				<span className="absolute top-2 start-2 z-10 bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleSavings(bundle, locale)}</span>
+				<span className="absolute top-2 end-2 z-10 bg-white rounded-full px-2 py-1 shadow-sm text-[11px] font-semibold text-gray-800">{t.items(thumbs.length)}</span>
 			{bundle.imageUrl ? (
 				<VendureImage src={bundle.imageUrl} vendureBase={vendureBase} alt={bundle.name} width={300} height={300} objectFit="contain" imgClassName="mix-blend-multiply group-hover:scale-105 transition-transform duration-300" />
 			) : (
@@ -101,11 +101,13 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 			)}
 			</div>
 
-			<h3 className="text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2">{bundle.name}</h3>
-			{bundle.description && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{bundle.description}</p>}
-			<span className="mt-auto pt-3 text-xs font-semibold text-primary">
-				{t.cta} <span className="inline-block rtl:rotate-180">→</span>
-			</span>
+			<div className="flex flex-col flex-1 p-4">
+				<h3 className="text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2">{bundle.name}</h3>
+				{bundle.description && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{bundle.description}</p>}
+				<span className="mt-auto pt-3 text-xs font-semibold text-primary">
+					{t.cta} <span className="inline-block rtl:rotate-180">→</span>
+				</span>
+			</div>
 		</Link>
 	);
 }
