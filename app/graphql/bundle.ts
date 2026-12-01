@@ -192,7 +192,7 @@ export interface ActiveBundleOfferListData {
 }
 
 export interface ActiveBundleOfferListVariables {
-  options?: { take?: number; skip?: number; excludeDiscountTypes?: string[] };
+  options?: { take?: number; skip?: number; excludeDiscountTypes?: string[]; featuredOnly?: boolean };
 }
 
 export const ACTIVE_BUNDLE_OFFERS_QUERY = `

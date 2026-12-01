@@ -2,9 +2,12 @@ import type { Route } from "./+types/api.bundle";
 import { graphqlRequest } from "workers/graphqlClient";
 import {
   PRODUCT_BUNDLE_OFFERS_QUERY,
+  ACTIVE_BUNDLE_OFFERS_QUERY,
   ADD_BUNDLE_TO_CART_MUTATION,
   RESTORE_BUNDLE_MUTATION,
   type ProductBundleOffersData,
+  type ActiveBundleOfferListData,
+  type ActiveBundleOfferListVariables,
   type AddBundleToCartResult,
   type AddBundleToCartVariables,
   type RestoreBundleResult,
@@ -20,7 +23,8 @@ function makeHeaders(token: string | null | undefined): Headers {
   return headers;
 }
 
-// GET /api/bundle?productId=X → bundle offers
+// GET /api/bundle?productId=X → bundle offers for one product page
+// GET /api/bundle?active=1    → active bundles marked "featured" in the admin (home page section, client-fetched)
 export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env;
   const url = new URL(request.url);
@@ -28,6 +32,21 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // This route's own URL is never /ar/* (it's a fixed resource endpoint) —
   // the calling page passes its locale through explicitly instead.
   const locale: Locale = url.searchParams.get("lang") === "ar" ? "ar" : "en";
+
+  if (url.searchParams.get("active") === "1") {
+    try {
+      const { data } = await graphqlRequest<ActiveBundleOfferListData, ActiveBundleOfferListVariables>(
+        env,
+        ACTIVE_BUNDLE_OFFERS_QUERY,
+        // Featured only (admin toggle), and like the /bundles page, free-gift promos belong on their own product page.
+        { options: { take: 8, excludeDiscountTypes: ["FREE_PRODUCT"], featuredOnly: true } },
+        { request, locale }
+      );
+      return Response.json({ activeBundleOffers: data.activeBundleOffers.items ?? [] });
+    } catch {
+      return Response.json({ activeBundleOffers: [] });
+    }
+  }
 
   if (!productId) return Response.json({ productBundleOffers: [] });
 

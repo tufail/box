@@ -1,0 +1,105 @@
+import { Fragment, useEffect, useState } from "react";
+import { useLocation } from "react-router";
+import Link from "~/components/LocaleLink";
+import VendureImage from "~/components/VendureImage";
+import { formatBundleDiscount, type ActiveBundleOffer } from "~/graphql/bundle";
+import { getLocaleFromPathname } from "~/lib/i18n";
+
+// Client-fetched (not in the home loader's SSR payload), same fetch-after-mount
+// pattern as HomeTrending. Lists only bundles marked "Featured" in the admin,
+// and only renders when MORE than 1 is featured: a single bundle isn't worth a
+// home-page row; the /bundles page (linked from the main menu) covers it.
+const MIN_BUNDLES = 2;
+
+const COPY = {
+	en: { title: "Bundle Deals", viewAll: "View All", viewAllLabel: "View all bundle deals", items: (n: number) => `${n} products`, cta: "View bundle" },
+	ar: { title: "عروض الباقات", viewAll: "عرض الكل", viewAllLabel: "عرض جميع عروض الباقات", items: (n: number) => `${n} منتجات`, cta: "عرض الباقة" },
+} as const;
+
+export default function HomeBundleDeals({ vendureBase }: { vendureBase: string }) {
+	const locale = getLocaleFromPathname(useLocation().pathname);
+	const [bundles, setBundles] = useState<ActiveBundleOffer[] | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		fetch(`/api/bundle?active=1&lang=${locale}`)
+			.then((r): Promise<{ activeBundleOffers: ActiveBundleOffer[] } | null> => (r.ok ? r.json() : Promise.resolve(null)))
+			.then((data) => {
+				if (!cancelled) setBundles(data?.activeBundleOffers ?? []);
+			})
+			.catch(() => {
+				if (!cancelled) setBundles([]);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [locale]);
+
+	// Nothing while loading either: the section may not qualify, and a shimmer
+	// that then vanishes would shift the page.
+	if (!bundles || bundles.length < MIN_BUNDLES) return null;
+	const t = COPY[locale];
+
+	return (
+		<section className="py-2 md:py-4 container mx-auto px-4" aria-labelledby="home-bundle-deals-title">
+			<div className="mb-4 md:mb-5 flex items-center justify-between gap-4">
+				<h2 id="home-bundle-deals-title" className="font-heading2 text-2xl font-extrabold text-black">
+					{t.title}
+				</h2>
+				<Link to="/bundles" aria-label={t.viewAllLabel} className="flex-shrink-0 inline-flex items-center rounded-full border border-black text-black font-bold text-xs px-4 py-1.5 hover:bg-black hover:text-white transition-colors">
+					{t.viewAll}
+				</Link>
+			</div>
+
+			<ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+				{bundles.map((bundle) => (
+					<li key={bundle.id}>
+						<BundleCard bundle={bundle} vendureBase={vendureBase} locale={locale} />
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer; vendureBase: string; locale: "en" | "ar" }) {
+	const t = COPY[locale];
+	const href = bundle.triggerProduct ? `/products/${bundle.triggerProduct.variantSlug ?? bundle.triggerProduct.slug}` : "/bundles";
+	const items = [...bundle.items].sort((a, b) => a.sortOrder - b.sortOrder);
+	// Trigger product first, then each bundle item, as a "A + B + C" image row.
+	const thumbs = [
+		...(bundle.triggerProduct ? [{ key: `t-${bundle.triggerProduct.id}`, src: bundle.triggerProduct.featuredAsset?.preview ?? "", alt: bundle.triggerProduct.name, qty: 1 }] : []),
+		...items.map((i) => ({ key: i.productVariantId, src: i.featuredAsset?.preview ?? "", alt: i.productName, qty: i.requiredQuantity })),
+	];
+
+	return (
+		<Link to={href} className="group flex flex-col h-full rounded-2xl border border-gray-200 bg-white p-4 hover:border-gray-400 hover:shadow-md transition-all">
+			<div className="flex items-center justify-between gap-2">
+				<span className="bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleDiscount(bundle.discountType, bundle.discountValue, locale)}</span>
+				<span className="text-xs text-gray-400">{t.items(thumbs.length)}</span>
+			</div>
+
+			<div className="flex items-center justify-center gap-1 my-4">
+				{thumbs.map((thumb, i) => (
+					<Fragment key={thumb.key}>
+						{i > 0 && <span className="text-lg font-bold text-gray-300" aria-hidden="true">+</span>}
+						<div className="relative w-[72px] h-[72px] flex-none rounded-xl bg-white">
+							{thumb.src ? (
+								<VendureImage src={thumb.src} vendureBase={vendureBase} alt={thumb.alt} width={72} height={72} objectFit="contain" imgClassName="mix-blend-multiply" />
+							) : (
+								<div className="w-full h-full rounded-xl bg-gray-100" />
+							)}
+							{thumb.qty > 1 && <span className="absolute -top-1 -end-1 bg-primary text-white text-[10px] font-bold rounded-full px-1.5 py-0.5">{thumb.qty}×</span>}
+						</div>
+					</Fragment>
+				))}
+			</div>
+
+			<h3 className="text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2">{bundle.name}</h3>
+			{bundle.description && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{bundle.description}</p>}
+			<span className="mt-auto pt-3 text-xs font-semibold text-primary">
+				{t.cta} <span className="inline-block rtl:rotate-180">→</span>
+			</span>
+		</Link>
+	);
+}

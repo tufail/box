@@ -9,6 +9,7 @@ import RecentlyViewed from "~/components/RecentlyViewed";
 import HomeTopBrands from "~/components/HomeTopBrands";
 import HomeWellnessBanner from "~/components/HomeWellnessBanner";
 import HomePayLaterBanner from "~/components/HomePayLaterBanner";
+import HomeBundleDeals from "~/components/HomeBundleDeals";
 import type { SearchProductItem } from "~/graphql/product";
 import type { BannerItem } from "~/graphql/banner";
 import type { HomeCollectionItem } from "~/graphql/collection";
@@ -118,6 +119,7 @@ export function Welcome({ products, newProducts, vendureBase, carouselItems, col
 			<HomeTopSelling products={newProducts} vendureBase={vendureBase} title={t.newArrivals} viewAllHref="/collections?sort=default" layout="grid" />
 			<HomeWellnessBanner />
 			<HomeTopBrands />
+			<HomeBundleDeals vendureBase={vendureBase} />
 			<RecentlyViewed vendureBase={vendureBase} />
 		</div>
 	);
