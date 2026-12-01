@@ -79,6 +79,13 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 				<span className="text-xs text-gray-400">{t.items(thumbs.length)}</span>
 			</div>
 
+			{/* The bundle's own image (admin "Image" field) when set; otherwise the
+			    products themselves as an "A + B + C" row. */}
+			{bundle.imageUrl ? (
+				<div className="relative w-full aspect-[4/3] my-4 rounded-xl overflow-hidden bg-white">
+					<VendureImage src={bundle.imageUrl} vendureBase={vendureBase} alt={bundle.name} width={300} height={225} objectFit="contain" imgClassName="mix-blend-multiply" />
+				</div>
+			) : (
 			<div className="flex items-center justify-center gap-1 my-4">
 				{thumbs.map((thumb, i) => (
 					<Fragment key={thumb.key}>
@@ -94,6 +101,7 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 					</Fragment>
 				))}
 			</div>
+			)}
 
 			<h3 className="text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2">{bundle.name}</h3>
 			{bundle.description && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{bundle.description}</p>}
