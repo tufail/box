@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import Link from "~/components/LocaleLink";
 import VendureImage from "~/components/VendureImage";
-import { formatBundleDiscount, type ActiveBundleOffer } from "~/graphql/bundle";
+import { formatBundleSavings, type ActiveBundleOffer } from "~/graphql/bundle";
 import { getLocaleFromPathname } from "~/lib/i18n";
 
 // Client-fetched (not in the home loader's SSR payload), same fetch-after-mount
@@ -75,7 +75,7 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 	return (
 		<Link to={href} className="group flex flex-col h-full rounded-2xl border border-gray-200 bg-white p-4 hover:border-gray-400 hover:shadow-md transition-all">
 			<div className="flex items-center justify-between gap-2">
-				<span className="bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleDiscount(bundle.discountType, bundle.discountValue, locale)}</span>
+				<span className="bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleSavings(bundle, locale)}</span>
 				<span className="text-xs text-gray-400">{t.items(thumbs.length)}</span>
 			</div>
 

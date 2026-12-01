@@ -14,6 +14,7 @@ import {
   type RestoreBundleVariables,
 } from "~/graphql/bundle";
 import type { Locale } from "~/lib/i18n";
+import { withTriggerPrices } from "~/lib/bundlePricing";
 
 function makeHeaders(token: string | null | undefined): Headers {
   const headers = new Headers({ "Content-Type": "application/json" });
@@ -42,7 +43,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         { options: { take: 8, excludeDiscountTypes: ["FREE_PRODUCT"], featuredOnly: true } },
         { request, locale }
       );
-      return Response.json({ activeBundleOffers: data.activeBundleOffers.items ?? [] });
+      const bundles = await withTriggerPrices(env, data.activeBundleOffers.items ?? [], request);
+      return Response.json({ activeBundleOffers: bundles });
     } catch {
       return Response.json({ activeBundleOffers: [] });
     }

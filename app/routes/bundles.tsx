@@ -2,7 +2,8 @@ import type { Route } from "./+types/bundles";
 import Breadcrumb from "~/components/Breadcrumb";
 import Link from "~/components/LocaleLink";
 import { graphqlRequest } from "workers/graphqlClient";
-import { ACTIVE_BUNDLE_OFFERS_QUERY, formatBundleDiscount, type ActiveBundleOfferListData, type ActiveBundleOfferListVariables, type ActiveBundleOffer } from "~/graphql/bundle";
+import { withTriggerPrices } from "~/lib/bundlePricing";
+import { ACTIVE_BUNDLE_OFFERS_QUERY, formatBundleSavings, type ActiveBundleOfferListData, type ActiveBundleOfferListVariables, type ActiveBundleOffer } from "~/graphql/bundle";
 import { SITE_URL } from "~/lib/seo";
 import { getLocaleFromPathname, localizePath, stripLocalePrefix, hreflangTags } from "~/lib/i18n";
 
@@ -75,7 +76,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 			{ options: { take: PAGE_SIZE, excludeDiscountTypes: ["FREE_PRODUCT"] } },
 			{ request },
 		);
-		return { bundles: data.activeBundleOffers.items, totalItems: data.activeBundleOffers.totalItems, vendureBase, locale };
+		const bundles = await withTriggerPrices(env, data.activeBundleOffers.items, request);
+		return { bundles, totalItems: data.activeBundleOffers.totalItems, vendureBase, locale };
 	} catch {
 		return { bundles: [], totalItems: 0, vendureBase, locale };
 	}
@@ -85,7 +87,7 @@ function BundleOfferCard({ bundle, vendureBase, locale }: { bundle: ActiveBundle
 	const t = COPY[locale];
 	const image = bundle.imageUrl || bundle.triggerProduct?.featuredAsset?.preview || "";
 	const href = bundle.triggerProduct ? `/products/${bundle.triggerProduct.variantSlug ?? bundle.triggerProduct.slug}` : "/bundles";
-	const discountLabel = formatBundleDiscount(bundle.discountType, bundle.discountValue, locale);
+	const discountLabel = formatBundleSavings(bundle, locale);
 
 	return (
 		<Link to={href} className="group flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow overflow-hidden">

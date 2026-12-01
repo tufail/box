@@ -178,6 +178,12 @@ export interface BundleOfferProduct {
   slug: string;
   variantSlug: string | null;
   featuredAsset: { preview: string } | null;
+  /**
+   * Not from the bundle API (it has no trigger price): filled in by our own
+   * loaders (lib/bundlePricing.ts) from the representative variant,
+   * so listings can show the saving in QAR instead of a percentage.
+   */
+  priceWithTax?: number | null;
 }
 
 export interface ActiveBundleOffer extends BundleOffer {
@@ -236,4 +242,27 @@ export function formatBundleDiscount(discountType: BundleDiscountType, discountV
     case "FIXED_AMOUNT": return `${save} ${formatPrice(discountValue * 100, "QAR", locale)}`;
     default: return `${save} ${discountValue}%`;
   }
+}
+
+/**
+ * The bundle's saving in minor units (fils), or null when it can't be priced.
+ * Same maths as the product page: PERCENTAGE applies to trigger + every item
+ * (× its required quantity); FIXED_AMOUNT's discountValue is whole QAR.
+ */
+export function bundleSavingsMinor(
+  bundle: Pick<BundleOffer, "discountType" | "discountValue" | "items">,
+  triggerPrice: number | null | undefined,
+): number | null {
+  if (bundle.discountType === "FIXED_AMOUNT") return bundle.discountValue > 0 ? Math.round(bundle.discountValue * 100) : null;
+  if (bundle.discountType !== "PERCENTAGE" || triggerPrice == null) return null;
+  const total = triggerPrice + bundle.items.reduce((sum, i) => sum + (i.priceWithTax || 0) * i.requiredQuantity, 0);
+  const saving = Math.round((total * bundle.discountValue) / 100);
+  return saving > 0 ? saving : null;
+}
+
+/** "Save QAR 25.00" when the bundle can be priced, else the generic discount label. */
+export function formatBundleSavings(bundle: ActiveBundleOffer, locale: "en" | "ar" = "en"): string {
+  const saving = bundleSavingsMinor(bundle, bundle.triggerProduct?.priceWithTax);
+  if (saving == null) return formatBundleDiscount(bundle.discountType, bundle.discountValue, locale);
+  return `${locale === "ar" ? "وفّر" : "Save"} ${formatPrice(saving, bundle.items[0]?.currencyCode || "QAR", locale)}`;
 }
