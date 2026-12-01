@@ -5,7 +5,7 @@ import { ShoppingCart, Zap } from "lucide-react";
 import { useCart } from "~/context/CartContext";
 import { useNotification } from "~/context/NotificationContext";
 import type { BundleOffer, BundleOfferItem } from "~/graphql/bundle";
-import { formatBundleDiscount, bundleItemHref } from "~/graphql/bundle";
+import { formatBundleDiscount, bundleItemHref, computeBundleSavings } from "~/graphql/bundle";
 import { getLocaleFromPathname, type Locale } from "~/lib/i18n";
 import { formatPrice } from "~/lib/currency";
 
@@ -203,8 +203,9 @@ function BundleCard({ bundle, triggerVariantId, triggerVariantPrice, compact = f
 	const currency = sortedItems[0]?.currencyCode ?? "QAR";
 	const allSelected = selectedCount === sortedItems.length;
 
-	// Calculate actual savings based on selected items' prices
-	const calculatedSavings = totalPrice > 0 ? (bundle.discountType === "PERCENTAGE" ? (totalPrice * bundle.discountValue) / 100 : bundle.discountType === "FIXED_AMOUNT" ? bundle.discountValue * 100 : 0) : 0;
+	// Same rules the cart applies (trigger full price on FIXED_BUNDLE, free items
+	// on FREE_PRODUCT, per-unit rounding) so this matches the cart total.
+	const calculatedSavings = totalPrice > 0 ? computeBundleSavings(bundle, triggerVariantPrice || 0, selectedItems) : 0;
 	const savingsDisplay = calculatedSavings > 0 ? formatPrice(-calculatedSavings, currency, locale) : discountLabel;
 	const discountedTotal = totalPrice > 0 ? formatPrice(totalPrice - calculatedSavings, currency, locale) : null;
 	function toggle(id: string) {

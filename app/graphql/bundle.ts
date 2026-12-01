@@ -245,18 +245,51 @@ export function formatBundleDiscount(discountType: BundleDiscountType, discountV
 }
 
 /**
- * The bundle's saving in minor units (fils), or null when it can't be priced.
- * Same maths as the product page: PERCENTAGE applies to trigger + every item
- * (× its required quantity); FIXED_AMOUNT's discountValue is whole QAR.
+ * What the cart will actually take off, in minor units (fils), mirroring the
+ * backend (nutrient: BundlePricingService.computeDiscount and
+ * BundleCartService.storeEffectivePercentForFixedAmount):
+ * - FREE_PRODUCT: trigger full price, every other item free.
+ * - FIXED_BUNDLE: the trigger stays full price; only the other items are discounted.
+ * - Otherwise (FREQUENTLY_BOUGHT_TOGETHER): trigger + items are discounted.
+ * - PERCENTAGE is rounded per unit, as the backend does; FIXED_AMOUNT is
+ *   whole QAR spread over the discounted lines (never more than they cost).
+ * The trigger is added once; each item at its requiredQuantity.
+ */
+export function computeBundleSavings(
+  bundle: Pick<BundleOffer, "discountType" | "discountValue" | "bundleType">,
+  triggerPrice: number,
+  items: Pick<BundleOfferItem, "priceWithTax" | "requiredQuantity">[],
+): number {
+  const triggerDiscounted = bundle.bundleType !== "FIXED_BUNDLE";
+  const itemsTotal = items.reduce((sum, i) => sum + (i.priceWithTax || 0) * i.requiredQuantity, 0);
+  switch (bundle.discountType) {
+    case "FREE_PRODUCT":
+      return itemsTotal;
+    case "FIXED_AMOUNT": {
+      const base = itemsTotal + (triggerDiscounted ? triggerPrice : 0);
+      return Math.max(0, Math.min(Math.round(bundle.discountValue * 100), base));
+    }
+    case "PERCENTAGE": {
+      const pct = Math.min(Math.max(bundle.discountValue, 0), 100) / 100;
+      const perUnit = (price: number) => Math.round((price || 0) * pct);
+      return items.reduce((sum, i) => sum + perUnit(i.priceWithTax) * i.requiredQuantity, 0) + (triggerDiscounted ? perUnit(triggerPrice) : 0);
+    }
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Listing-card saving (all items selected), or null when it can't be priced:
+ * only when the trigger itself is discounted do we need its price.
  */
 export function bundleSavingsMinor(
-  bundle: Pick<BundleOffer, "discountType" | "discountValue" | "items">,
+  bundle: Pick<BundleOffer, "discountType" | "discountValue" | "bundleType" | "items">,
   triggerPrice: number | null | undefined,
 ): number | null {
-  if (bundle.discountType === "FIXED_AMOUNT") return bundle.discountValue > 0 ? Math.round(bundle.discountValue * 100) : null;
-  if (bundle.discountType !== "PERCENTAGE" || triggerPrice == null) return null;
-  const total = triggerPrice + bundle.items.reduce((sum, i) => sum + (i.priceWithTax || 0) * i.requiredQuantity, 0);
-  const saving = Math.round((total * bundle.discountValue) / 100);
+  const needsTrigger = bundle.bundleType !== "FIXED_BUNDLE" && bundle.discountType !== "FREE_PRODUCT";
+  if (needsTrigger && triggerPrice == null) return null;
+  const saving = computeBundleSavings(bundle, triggerPrice ?? 0, bundle.items);
   return saving > 0 ? saving : null;
 }
 
