@@ -1352,10 +1352,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// set even though the product had other real images (a variant's own featured
 	// shot, or just something in the general assets list). Falls through to those
 	// before giving up, so only a product with literally zero images anywhere ends
-	// up without one. The "xlarge" preset (see the `image` const above, same reasoning)
-	// beats the bare `preview` rendition for Google's 1200x1200+ guidance.
-	const jsonLdImagePreview = product.featuredAsset?.preview || activeVariant?.featuredAsset?.preview || product.assets[0]?.preview || null;
-	const jsonLdImage = jsonLdImagePreview ? `${resolveImage(jsonLdImagePreview, vendureBase)}?preset=xlarge` : null;
+	// up without one. Unlike og:image (which keeps ?preset=xlarge), the schema
+	// image is the asset's original `source` URL exactly as the API returns it,
+	// no query params; the general assets list only carries `preview`, so that
+	// last fallback uses the bare preview URL. The size a bare asset URL serves
+	// is set by the backend's AssetServerPlugin defaultPreset.
+	const jsonLdImageUrl = product.featuredAsset?.source || activeVariant?.featuredAsset?.source || product.assets[0]?.preview || null;
+	const jsonLdImage = jsonLdImageUrl ? resolveImage(jsonLdImageUrl, vendureBase) : null;
 
 	const productJsonLd = {
 		"@type": "Product",
