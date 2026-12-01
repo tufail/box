@@ -73,20 +73,17 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 	];
 
 	return (
-		<Link to={href} className="group flex flex-col h-full rounded-2xl border border-gray-200 bg-white p-4 hover:border-gray-400 hover:shadow-md transition-all">
-			<div className="flex items-center justify-between gap-2">
-				<span className="bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleSavings(bundle, locale)}</span>
-				<span className="text-xs text-gray-400">{t.items(thumbs.length)}</span>
-			</div>
-
-			{/* The bundle's own image (admin "Image" field) when set; otherwise the
-			    products themselves as an "A + B + C" row. */}
+		<Link to={href} className="group bg-white rounded-2xl p-3 sm:p-4 flex flex-col h-full border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
+			{/* Square image area like ProductCard, badges floating over it. The
+			    bundle's own image (admin "Image" field) fills it when set;
+			    otherwise the products themselves as an "A + B + C" row. */}
+			<div className="relative aspect-square flex items-center justify-center px-2 mb-3">
+				<span className="absolute top-0 start-0 z-10 bg-lime-300 text-black text-[11px] font-bold px-3 py-1 rounded-full">{formatBundleSavings(bundle, locale)}</span>
+				<span className="absolute top-0 end-0 z-10 bg-white rounded-full px-2 py-1 shadow-sm text-[11px] font-semibold text-gray-800">{t.items(thumbs.length)}</span>
 			{bundle.imageUrl ? (
-				<div className="relative w-full aspect-[4/3] my-4 rounded-xl overflow-hidden bg-white">
-					<VendureImage src={bundle.imageUrl} vendureBase={vendureBase} alt={bundle.name} width={300} height={225} objectFit="contain" imgClassName="mix-blend-multiply" />
-				</div>
+				<VendureImage src={bundle.imageUrl} vendureBase={vendureBase} alt={bundle.name} width={300} height={300} objectFit="contain" imgClassName="mix-blend-multiply group-hover:scale-105 transition-transform duration-300" />
 			) : (
-			<div className="flex items-center justify-center gap-1 my-4">
+			<div className="flex items-center justify-center gap-1">
 				{thumbs.map((thumb, i) => (
 					<Fragment key={thumb.key}>
 						{i > 0 && <span className="text-lg font-bold text-gray-300" aria-hidden="true">+</span>}
@@ -102,6 +99,7 @@ function BundleCard({ bundle, vendureBase, locale }: { bundle: ActiveBundleOffer
 				))}
 			</div>
 			)}
+			</div>
 
 			<h3 className="text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2">{bundle.name}</h3>
 			{bundle.description && <p className="text-xs text-gray-500 mt-1 line-clamp-2">{bundle.description}</p>}
