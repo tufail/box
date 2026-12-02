@@ -592,17 +592,18 @@ export default function BrandPage({ loaderData }: Route.ComponentProps) {
 
 							{brandContent.faq.length > 0 && (
 								<div>
-									<h2 className="font-heading text-xl font-extrabold text-gray-900 mb-4">{faqs}</h2>
-									<div className="space-y-3">
+									{/* Same FAQ design as the homepage (SeoFooterContent.tsx). */}
+									<h2 className="font-heading2 text-lg md:text-xl font-extrabold text-gray-900 mb-4 uppercase tracking-tight">{faqs}</h2>
+									<div className="space-y-1">
 										{brandContent.faq.map((item, i) => (
-											<details key={i} className="group bg-white open:bg-gray-50 rounded-2xl shadow-sm open:shadow-md border border-gray-100 px-4 py-4 transition-all">
+											<details key={i} className="group bg-white open:bg-gray-50 rounded-lg border border-gray-200 px-3 py-1.5 transition-colors">
 												<summary className="flex items-center justify-between gap-4 cursor-pointer list-none marker:content-none [&::-webkit-details-marker]:hidden">
-													<span className="text-sm md:text-base font-semibold text-gray-900">{item.question}</span>
-													<span className="flex-shrink-0 w-9 h-9 rounded-full border border-gray-300 flex items-center justify-center transition-colors group-open:bg-gray-900 group-open:border-gray-900">
-														<ArrowUpRight size={16} strokeWidth={2} className="text-gray-500 rotate-180 rtl:scale-x-[-1] transition-transform duration-200 group-open:rotate-0 group-open:text-white" />
+													<span className="text-sm font-semibold text-gray-900">{item.question}</span>
+													<span className="flex-shrink-0 w-6 h-6 rounded-full border border-gray-300 flex items-center justify-center transition-colors group-open:bg-gray-900 group-open:border-gray-900">
+														<ArrowUpRight size={14} strokeWidth={2} className="text-gray-500 rotate-180 rtl:scale-x-[-1] transition-transform duration-200 group-open:rotate-0 group-open:text-white" />
 													</span>
 												</summary>
-												<p className="text-sm text-gray-500 leading-relaxed mt-3 pe-12">{item.answer}</p>
+												<p className="text-sm text-gray-500 leading-relaxed mt-1.5 pe-8">{item.answer}</p>
 											</details>
 										))}
 									</div>
