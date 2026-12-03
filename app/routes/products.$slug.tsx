@@ -1409,6 +1409,24 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 		})),
 	};
 
+	// The Q&A tab's answered questions as FAQPage structured data, mirroring the
+	// brand pages' FAQ schema so search engines and AI crawlers can read them.
+	// Only answered questions qualify (FAQPage needs an acceptedAnswer), and only
+	// the SSR-loaded first page — the same items visible in the initial HTML.
+	const answeredQuestions = initialQuestions.filter((q) => q.questionText?.trim() && q.answerText?.trim());
+	const faqJsonLd =
+		answeredQuestions.length > 0
+			? {
+					"@context": "https://schema.org",
+					"@type": "FAQPage",
+					mainEntity: answeredQuestions.map((q) => ({
+						"@type": "Question",
+						name: q.questionText.trim(),
+						acceptedAnswer: { "@type": "Answer", text: q.answerText!.trim() },
+					})),
+				}
+			: null;
+
 	// Wishlist + Share — used to live as floating icons over the gallery image;
 	// moved here (below the Add to Cart button) to match the reference layout.
 	const wishlistItem: WishlistItem = {
@@ -1426,8 +1444,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 
 	return (
 		<>
-			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+			{/* "<" is escaped so user-submitted text (reviews, questions) can't close the script tag. */}
+			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, "\\u003c") }} />
+			{faqJsonLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }} />}
 			<div className="container mx-auto px-4 py-6">
 				{/* Breadcrumb */}
 				<div className="mb-5">
