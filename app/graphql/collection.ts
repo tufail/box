@@ -72,6 +72,8 @@ export interface CollectionDetail {
   featuredAsset: { preview: string } | null;
   customFields: { banner: { source: string } | null; metaTitle: string | null; metaDescription: string | null } | null;
   children: { id: string; name: string; slug: string; featuredAsset: { preview: string } | null }[];
+  // Top-level collections get Vendure's synthetic "__root_collection__" here, not null.
+  parent: { id: string; name: string; slug: string; children: { id: string; name: string; slug: string }[] } | null;
 }
 
 export interface CollectionPageFacetValue {
@@ -167,6 +169,12 @@ export const COLLECTION_PAGE_QUERY = `
         name
         slug
         featuredAsset { preview }
+      }
+      parent {
+        id
+        name
+        slug
+        children { id name slug }
       }
     }
     search(input: $input) {

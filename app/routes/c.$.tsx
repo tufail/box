@@ -30,8 +30,8 @@ const PAGE_SIZE = 24;
 // starting point, but worth a marketing/native review pass before this is
 // considered final customer-facing copy.
 const COPY = {
-  en: { breadcrumbHome: "Home" },
-  ar: { breadcrumbHome: "الرئيسية" },
+  en: { breadcrumbHome: "Home", allIn: (name: string) => `All ${name}` },
+  ar: { breadcrumbHome: "الرئيسية", allIn: (name: string) => `كل ${name}` },
 } as const;
 
 function getSortOptions(locale: Locale): { value: SortKey; label: string }[] {
@@ -316,7 +316,7 @@ function FilterSidebar({ facetGroups, chipGroups = facetGroups, filteredIds, act
 export default function CollectionPage({ loaderData }: Route.ComponentProps) {
   const { totalItems, items, facetValues, allFacetValues, collection, sort, page, fv, vendureBase, canonicalUrl, collectionImage, locale } = loaderData;
   const t = SHOP_COPY[locale];
-  const { breadcrumbHome } = COPY[locale];
+  const { breadcrumbHome, allIn } = COPY[locale];
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   // Short intro under the H1 (same idea as brand pages), so the page says what
@@ -350,9 +350,23 @@ export default function CollectionPage({ loaderData }: Route.ComponentProps) {
         .sort((a, b) => b.count - a.count)
         .map((f) => ({ key: f.facetValue.id, label: f.facetValue.name, href: `/brands/${f.facetValue.code}/${collection.slug}`, count: f.count }))
     : [];
-  const childLinks = collection
-    ? collection.children.map((c) => ({ key: c.id, label: c.name, href: `${buildCollectionPath(collection.breadcrumbs)}/${c.slug}` }))
-    : [];
+  // A collection with sub-collections lists its own children. A leaf sub-collection
+  // (e.g. Creatine Monohydrate) has none, so it shows its parent's row instead:
+  // "All <parent>" first, then the siblings with the current page highlighted.
+  // Shoppers can switch type in one click, and every leaf links up to its hub and
+  // across to its siblings (the hub is the page meant to rank for the broad term).
+  const parent = collection?.parent && collection.parent.name !== "__root_collection__" ? collection.parent : null;
+  const childLinks = !collection
+    ? []
+    : collection.children.length > 0 || !parent
+      ? collection.children.map((c) => ({ key: c.id, label: c.name, href: `${buildCollectionPath(collection.breadcrumbs)}/${c.slug}` }))
+      : (() => {
+          const parentPath = buildCollectionPath(collection.breadcrumbs.slice(0, -1));
+          return [
+            { key: `all-${parent.id}`, label: allIn(parent.name), href: parentPath },
+            ...parent.children.map((c) => ({ key: c.id, label: c.name, href: `${parentPath}/${c.slug}`, active: c.id === collection.id })),
+          ];
+        })();
   // IDs present in the current filtered result — used to dim unavailable options
   const filteredIds = new Set((facetValues ?? []).map((f) => f.facetValue.id));
 
