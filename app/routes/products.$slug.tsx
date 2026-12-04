@@ -255,7 +255,11 @@ function getOptionGroups(variants: ProductDetailVariant[]) {
 			if (!map.get(gCode)!.values.includes(opt.name)) map.get(gCode)!.values.push(opt.name);
 		}
 	}
-	return [...map.entries()].map(([code, { label, values }]) => ({ code, label, values }));
+	// Size (Package Size) always first, then the other groups (e.g. Flavour) in their original order.
+	const isSize = (code: string) => /package-size|size/i.test(code);
+	return [...map.entries()]
+		.map(([code, { label, values }]) => ({ code, label, values }))
+		.sort((a, b) => Number(isSize(b.code)) - Number(isSize(a.code)));
 }
 
 function findVariant(variants: ProductDetailVariant[], selected: Record<string, string>) {
