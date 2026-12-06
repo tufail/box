@@ -481,6 +481,8 @@ export function meta({ loaderData }: Route.MetaArgs) {
 		{ property: "og:description", content: description },
 		{ property: "og:url", content: canonicalUrl },
 		{ property: "og:site_name", content: "NutriBox Qatar" },
+		{ property: "og:locale", content: locale === "ar" ? "ar_QA" : "en_QA" },
+		{ property: "og:locale:alternate", content: locale === "ar" ? "en_QA" : "ar_QA" },
 		...(image ? [{ property: "og:image", content: image }] : []),
 		...(image
 			? [
@@ -1233,9 +1235,21 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 
 	// Breadcrumb
 	const breadcrumbs: BreadcrumbItem[] = [{ label: locale === "ar" ? "الرئيسية" : "Home", href: "/" }];
-	if (product.collections.length > 0) {
-		const col = product.collections[product.collections.length - 1];
-		breadcrumbs.push({ label: col.name, href: buildCollectionPath(col.breadcrumbs) });
+	// Full category trail (e.g. Sports Nutrition > Protein > Whey Protein > Whey Protein
+	// Isolate), not just the leaf -- Google shows this path in the search result and it
+	// passes internal links up to every ancestor category page. Uses the product's
+	// deepest collection (ties keep the later one, matching the previous leaf choice);
+	// each ancestor links to its own deep /c/ path, same as c.$.tsx's breadcrumb.
+	const trailCollection = product.collections.reduce<(typeof product.collections)[number] | null>((best, c) => {
+		const depth = c.breadcrumbs.filter((b) => b.name !== "__root_collection__").length;
+		const bestDepth = best ? best.breadcrumbs.filter((b) => b.name !== "__root_collection__").length : -1;
+		return depth >= bestDepth ? c : best;
+	}, null);
+	if (trailCollection) {
+		const realCrumbs = trailCollection.breadcrumbs.filter((b) => b.name !== "__root_collection__");
+		realCrumbs.forEach((crumb, i) => {
+			breadcrumbs.push({ label: crumb.name, href: buildCollectionPath(realCrumbs.slice(0, i + 1)) });
+		});
 	}
 	// On a per-variant page the H1 and Product schema use the variant's full title, so the
 	// last crumb (and BreadcrumbList schema) must too, or the page names itself two ways.
