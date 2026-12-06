@@ -1538,7 +1538,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				...productLevelJsonLd,
 				...(groupJsonLdDescription && { description: groupJsonLdDescription }),
 				...(!isMultiPage && { url: canonicalUrl }),
-				productGroupID: product.id,
+				// Stable, unique family ID: built from the Vendure product ID (never changes, unlike
+				// the slug, which has been renamed in admin before), namespaced so it isn't a bare
+				// "1". A future Merchant Center feed should use the same value as item_group_id.
+				productGroupID: `NB-PG-${product.id}`,
 				...(hasSizeOption && { variesBy: ["https://schema.org/size"] }),
 				// Variant page: this variant in full, siblings by url. Parent page (nothing
 				// selected; it offers every option) and single-page products: every variant in
