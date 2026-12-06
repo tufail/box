@@ -10,6 +10,9 @@ export const LEGACY_PRODUCT_SLUG_REDIRECTS: Record<string, string> = {
 	"cherry-chill": "applied-nutrition-creatine-gummies-3000mg-cherry-chill",
 	// Renamed from the 13 oz / 372 g size to 16 oz / 450 g.
 	"thorne-creatine-13-oz-372-g-strawberry": "thorne-creatine-16-oz-450-g-strawberry",
+	// Product slug renamed when the 5lbs and 1.34lbs sizes became one product; the old
+	// product URL goes to the new parent (product-family) page.
+	"dymatize-iso100-hydrolyzed-whey-protein-isolate-5lbs": "dymatize-iso-100-hydrolyzed-whey-protein-isolate",
 };
 
 // Renamed slug prefixes: [old prefix, new prefix]. Only tried after the requested slug has
