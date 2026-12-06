@@ -1110,6 +1110,18 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 		setCartFeedback("idle");
 	}
 
+	// Bare product URL: the server renders the parent page with nothing selected (product-level
+	// title, H1, description, "From" price), then the browser preselects the first in-stock
+	// option (first option if all are sold out) so price, stock, nutrition facts and Add to
+	// Cart show right away. Client-side only and without changing the URL, so the parent page
+	// stays the product-family page; clicking a pill still goes to that variant's own URL.
+	useEffect(() => {
+		if (!isProductUrl || Object.keys(selected).length > 0) return;
+		const firstAvailable = product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0];
+		if (firstAvailable) setSelected(Object.fromEntries(firstAvailable.options.map((o) => [o.group.code, o.name])));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [selectionKey]);
+
 	// Fire-and-forget, client-side only (deliberately not in the loader) -- a
 	// server-side loader call would also fire on prefetch (hovering a product
 	// card) and on bots that don't execute JS, inflating "Trending" with
@@ -1436,8 +1448,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const JSONLD_DESCRIPTION_MAX = 5000;
 	const capDescription = (text: string) => (text.length <= JSONLD_DESCRIPTION_MAX ? text : `${text.slice(0, JSONLD_DESCRIPTION_MAX).replace(/\s+\S*$/, "")}…`);
 	const productDescriptionText = product.customFields?.aiOverview?.trim() || product.customFields?.metaDescription?.trim() || plainText(product.description);
-	// The variant this page is about (null on the parent page, where nothing is selected).
-	const schemaVariant = activeVariant;
+	// The variant this page is about. Null on the parent page even after the client preselects
+	// an option there: the parent's structured data always lists every variant in full, so
+	// what Google renders doesn't change with that preselection.
+	const schemaVariant = isProductUrl ? null : activeVariant;
 	const variantDescriptionText = plainText(schemaVariant?.customFields?.additionalInfo);
 	const groupJsonLdDescription = capDescription(productDescriptionText || variantDescriptionText);
 	const variantJsonLdDescription = capDescription(isProductUrl ? productDescriptionText || variantDescriptionText : variantDescriptionText || productDescriptionText);
@@ -1756,7 +1770,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									<ProductHighlights highlights={activeVariant?.highlights ?? []} />
 								</div>
 								{/* Product-level additional info -- hidden when the active variant has its own description */}
-								{additionalInfo && !activeVariant?.customFields?.additionalInfo?.trim() && <div className="prose prose-sm max-w-none text-gray-600 border-t border-gray-100 pt-4" dangerouslySetInnerHTML={{ __html: additionalInfo }} />}
+								{additionalInfo && (isProductUrl || !activeVariant?.customFields?.additionalInfo?.trim()) && <div className="prose prose-sm max-w-none text-gray-600 border-t border-gray-100 pt-4" dangerouslySetInnerHTML={{ __html: additionalInfo }} />}
 								{/* ── Sales & Rankings ── */}
 								{variantRankings.length > 0 && (
 									<div className="mt-2">
@@ -1983,8 +1997,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 					const variantInfo = activeVariant?.customFields?.additionalInfo ?? "";
 					const disclaimer = product.customFields?.disclaimer ?? "";
 					// The variant's own description replaces the product's (never both); the product
-					// description is only a fallback for variants that have none of their own.
-					const descriptionHtml = variantInfo.trim() ? variantInfo : (product.description ?? "");
+					// description is only a fallback for variants that have none of their own. The
+					// parent page (bare URL) keeps the product description even with an option
+					// preselected, so it stays the product-family page, distinct from each variant.
+					const descriptionHtml = isProductUrl ? product.description || variantInfo : variantInfo.trim() ? variantInfo : (product.description ?? "");
 					if (!descriptionHtml && !nutritionInfo && !disclaimer) return null;
 					return (
 						<div data-pdp-info-grid className="mt-4 md:mt-12 grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-10 items-start">
