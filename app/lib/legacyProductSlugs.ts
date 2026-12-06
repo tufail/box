@@ -20,6 +20,27 @@ export const LEGACY_PRODUCT_SLUG_REDIRECTS: Record<string, string> = {
 	"optimum-nutrition-gold-standard-whey-5lbs": "optimum-nutrition-gold-standard-whey",
 	"optimum-nutrition-gold-standard-100-whey-1lb": "optimum-nutrition-gold-standard-whey",
 	"optimum-nutrition-gold-standard-100-whey-10lbs": "optimum-nutrition-gold-standard-whey",
+	// Size-specific products merged into one product per family (2026-12); each old product
+	// URL goes to the merged product's parent page.
+	"dymatize-iso100-hydrolyzed-whey-protein-isolate-134lbs": "dymatize-iso-100-hydrolyzed-whey-protein-isolate",
+	"optimum-nutrition-serious-mass-6lbs": "optimum-nutrition-serious-mass",
+	"optimum-nutrition-serious-mass-12lbs-16-servings": "optimum-nutrition-serious-mass",
+	"optimum-nutrition-platinum-hydrowhey-35lbs": "optimum-nutrition-platinum-hydrowhey",
+	"optimum-nutrition-platinum-hydrowhey-18lbs": "optimum-nutrition-platinum-hydrowhey",
+	"optimum-nutrition-gold-standard-casein-4lbs": "optimum-nutrition-gold-standard-casein",
+	"optimum-nutrition-gold-standard-100-casein-1-8lbs": "optimum-nutrition-gold-standard-casein",
+	"optimum-nutrition-gold-standard-100-isolate-5lbs": "optimum-nutrition-gold-standard-100-isolate",
+	"optimum-nutrition-gold-standard-100-isolate-3lbs": "optimum-nutrition-gold-standard-100-isolate",
+	"optimum-nutrition-gold-standard-100-isolate-1-64lbs": "optimum-nutrition-gold-standard-100-isolate",
+	"optimum-nutrition-gold-standard-pro-gainer-10-19lbs": "optimum-nutrition-gold-standard-pro-gainer",
+	"optimum-nutrition-gold-standard-pro-gainer-5-09lbs": "optimum-nutrition-gold-standard-pro-gainer",
+	"applied-nutrition-diet-whey-18kg": "applied-nutrition-diet-whey",
+	"applied-nutrition-diet-whey-450g": "applied-nutrition-diet-whey",
+	"applied-nutrition-diet-whey-1-8kg-72-servings": "applied-nutrition-diet-whey",
+	"xtend-original-7g-bcaa-30-servings": "xtend-original-7g-bcaa",
+	"xtend-original-7g-bcaa-90-servings": "xtend-original-7g-bcaa",
+	"applied-nutrition-critical-plant-protein-18kg": "applied-nutrition-critical-plant-protein",
+	"applied-nutrition-critical-plant-protein-246g-plant-protein-15-servings": "applied-nutrition-critical-plant-protein",
 };
 
 // Renamed slug prefixes: [old prefix, new prefix]. Only tried after the requested slug has
@@ -55,6 +76,10 @@ const INTERCHANGEABLE_PRODUCT_SLUGS: string[][] = [
 	// From the Search Console 404 report (2026-11-19).
 	["cellucor-c4-original-pre-workout-icy-blue-raz", "cellucor-c4-original-pre-workout-icy-blue-razz"],
 	["abe-ultimate-pre-workout-energy-375g", "abe-ultimate-pre-workout-390g-energy"],
+	// Product slugs shortened in the 2026-12 slug fix (size dropped from the product slug).
+	["muscletech-iso-whey-clear", "muscletech-iso-whey-clear-111lbs"],
+	["applied-nutrition-critical-oats", "applied-nutrition-critical-oats-600g"],
+	["applied-nutrition-cream-of-rice", "applied-nutrition-cream-of-rice-2kg"],
 ];
 
 /** Slugs to try for an unresolved slug, in order (existence not checked -- callers must). */
