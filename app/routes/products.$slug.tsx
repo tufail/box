@@ -563,6 +563,15 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 				activeVariantId = variantData.productVariantBySlug.id;
 			}
 		}
+		// A variant whose own slug equals the product slug (common on products created with
+		// one variant) resolves above as the product. That URL is still the variant's own
+		// page -- listings and the sitemap link to it -- so select the variant. Without this,
+		// adding a second variant later would turn it into the bare product URL (nothing
+		// selected) and the original variant would lose its page.
+		if (product && activeVariantId === null) {
+			const sameSlugVariant = product.variants.find((v) => v.customFields?.slug === slugParam);
+			if (sameSlugVariant) activeVariantId = sameSlugVariant.id;
+		}
 		if (!product) {
 			// A lookup that FAILED (API rate-limited, timed out or unreachable) is not "this product
 			// doesn't exist". Returning 404 then tells Google the URL is gone and it gets dropped from
@@ -593,8 +602,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		// itself (product name, description, images, "from" price) and the shopper picks an
 		// option, which -- like listings and refreshes -- lands on that variant's own URL.
 		// The bare URL isn't linked anywhere; for search it defers to a representative variant
-		// (first in-stock, else first) via canonical, so only variant URLs are indexed. A
-		// canonical (unlike a 301) is fine to move as stock changes: Google simply re-reads it.
+		// (the first one) via canonical, so only variant URLs are indexed.
 		// A single-variant product has nothing to choose: its one variant is always the
 		// selection, on the bare URL too, so title, H1 and structured data are the same on
 		// both addresses (and right when the variant's slug equals the product's slug, which
@@ -602,7 +610,12 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const onlyVariant = product.variants.length === 1 ? product.variants[0] : null;
 		const isProductUrl = activeVariantId === null && !onlyVariant;
 		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
-		const schemaVariant = activeVariant ?? product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0];
+		// Representative variant for the bare URL's canonical + structured data: the FIRST
+		// variant by position, deliberately not by stock. The bare page preselects nothing, so
+		// stock has no bearing on it, and a fixed target keeps the canonical from flipping
+		// whenever a variant sells out or is restocked. New variants are added after existing
+		// ones, so the original variant stays the target when a product gains a second one.
+		const schemaVariant = activeVariant ?? product.variants[0];
 		// True when the page is about one specific variant: on its own URL (the normal case),
 		// or a single-variant product on any of its URLs. Drives the variant title in the
 		// H1, meta title and last breadcrumb.
