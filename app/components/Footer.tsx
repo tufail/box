@@ -433,8 +433,9 @@ export default function Footer({ pageSections, hideNewsletter = false }: FooterP
 				</div>
 			</footer>
 
-			{/* WhatsApp floating button */}
-			<a href="https://wa.me/97470157900" target="_blank" rel="noopener noreferrer" aria-label={t.chatOnWhatsapp} className="fixed bottom-6 end-6 z-50 bg-green-500 hover:bg-green-600 text-white rounded-full p-3 shadow-xl transition-colors">
+			{/* WhatsApp floating button -- hidden on mobile product pages, which have an "Order by
+			    WhatsApp" button and a sticky Add to Cart bar at the bottom instead */}
+			<a href="https://wa.me/97470157900" target="_blank" rel="noopener noreferrer" aria-label={t.chatOnWhatsapp} className={`fixed bottom-6 end-6 z-50 bg-green-500 hover:bg-green-600 text-white rounded-full p-3 shadow-xl transition-colors ${/^(\/ar)?\/products\/[^/]+\/?$/.test(location.pathname) ? "max-md:hidden" : ""}`}>
 				<WhatsAppIcon />
 			</a>
 		</>
