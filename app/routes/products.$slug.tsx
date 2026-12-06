@@ -595,11 +595,18 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		// The bare URL isn't linked anywhere; for search it defers to a representative variant
 		// (first in-stock, else first) via canonical, so only variant URLs are indexed. A
 		// canonical (unlike a 301) is fine to move as stock changes: Google simply re-reads it.
-		const isProductUrl = activeVariantId === null;
-		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : null;
+		// A single-variant product has nothing to choose: its one variant is always the
+		// selection, on the bare URL too, so title, H1 and structured data are the same on
+		// both addresses (and right when the variant's slug equals the product's slug, which
+		// resolves here as a product, not a variant).
+		const onlyVariant = product.variants.length === 1 ? product.variants[0] : null;
+		const isProductUrl = activeVariantId === null && !onlyVariant;
+		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
 		const schemaVariant = activeVariant ?? product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0];
-		// True on a specific variant's own URL (the normal case).
-		const isVariantUrl = !!activeVariant?.customFields?.slug;
+		// True when the page is about one specific variant: on its own URL (the normal case),
+		// or a single-variant product on any of its URLs. Drives the variant title in the
+		// H1, meta title and last breadcrumb.
+		const isVariantUrl = !!activeVariant?.customFields?.slug || !!onlyVariant;
 		// pageSlug is the URL being viewed -- feeds this page's self-referencing links (reviews,
 		// "see customer reviews", rating filters, share link). The canonical is that same URL on
 		// a variant page, and the representative variant's URL on the bare product URL.
@@ -1294,7 +1301,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	}
 	// On a per-variant page the H1 and Product schema use the variant's full title, so the
 	// last crumb (and BreadcrumbList schema) must too, or the page names itself two ways.
-	breadcrumbs.push({ label: (isVariantUrl && activeVariant?.customFields?.slug && variantDisplayTitle(activeVariant)) || product.name });
+	breadcrumbs.push({ label: (isVariantUrl && variantDisplayTitle(activeVariant)) || product.name });
 
 	// variantRankings (below, "Sales & Rankings") is a separate custom query that
 	// only returns a flat collectionSlug, not breadcrumbs — deep-link it via this
