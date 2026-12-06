@@ -75,6 +75,8 @@ const PDP_COPY = {
 		addedToCart: "Added to Cart ✓",
 		failedTryAgain: "Failed - try again",
 		addToCart: "Add to Cart",
+		selectAnOption: "Select an option",
+		fromPrice: (p: string) => `From ${p}`,
 		quickDelivery: "Same day delivery",
 		percentOff: (n: number) => `${n}% Off`,
 		perServing: (price: string) => `${price}/serving`,
@@ -149,6 +151,8 @@ const PDP_COPY = {
 		addedToCart: "تمت الإضافة إلى السلة ✓",
 		failedTryAgain: "فشلت العملية - حاول مرة أخرى",
 		addToCart: "أضف إلى السلة",
+		selectAnOption: "اختر أحد الخيارات",
+		fromPrice: (p: string) => `ابتداءً من ${p}`,
 		quickDelivery: "توصيل في نفس اليوم",
 		percentOff: (n: number) => `خصم ${n}%`,
 		perServing: (price: string) => `${price}/حصة`,
@@ -306,11 +310,18 @@ function findPrimaryVariantForValue(variants: ProductDetailVariant[], selected: 
 // or null when that combination doesn't exist (e.g. Banana Milkshake only comes in 2kg
 // and 825g is selected). Pills use this for their state and price, so they always
 // describe the size/flavour the shopper has picked, never some other combination.
+// A group with nothing selected yet (bare product URL) matches any value; among those,
+// an in-stock variant is preferred so the pill's state reflects whether the value is buyable.
 function findExactVariantForValue(variants: ProductDetailVariant[], selected: Record<string, string>, groupCode: string, value: string) {
-	return variants.find((v) => v.options.some((o) => o.group.code === groupCode && o.name === value) && v.options.every((o) => o.group.code === groupCode || selected[o.group.code] === o.name)) ?? null;
+	const matches = variants.filter((v) => v.options.some((o) => o.group.code === groupCode && o.name === value) && v.options.every((o) => o.group.code === groupCode || selected[o.group.code] === undefined || selected[o.group.code] === o.name));
+	return matches.find((v) => isInStock(v.stockLevel)) ?? matches[0] ?? null;
 }
 
 function groupHasPriceVariation(variants: ProductDetailVariant[], selected: Record<string, string>, groupCode: string, values: string[]) {
+	// With another group still unselected (bare product URL), a pill's price would be some
+	// arbitrary combination's -- show none until the shopper has picked.
+	const otherGroups = new Set(variants.flatMap((v) => v.options.map((o) => o.group.code)).filter((c) => c !== groupCode));
+	if ([...otherGroups].some((c) => selected[c] === undefined)) return false;
 	const prices = values.map((v) => findExactVariantForValue(variants, selected, groupCode, v)?.price).filter((p): p is number => p !== undefined);
 	return new Set(prices).size > 1;
 }
@@ -578,27 +589,23 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		// listing, card and internal link on the site points at a variant URL, so each variant
 		// URL is its own self-canonical page, tied to its siblings by the ProductGroup markup
 		// (shared productGroupID) rather than by a canonical.
-		// The bare product URL is not redirected: it renders the page with the first in-stock
-		// variant preselected (falling back to the first variant when all are out of stock),
-		// and the option pills link on to the variant URLs as usual. Because that page is
-		// the same content as the preselected variant's own page, it declares that variant URL
-		// as its canonical, so only variant URLs are indexed and the bare URL never competes
-		// with them as a duplicate. A canonical (unlike a 301) is fine to move as stock
-		// changes: Google simply re-reads it.
-		const activeVariant = activeVariantId
-			? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0])
-			: (product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0]);
-		// True when the page represents one specific variant that has its own URL -- on that
-		// variant's URL or on the bare product URL preselecting it. False only for products
-		// whose variants have no slugs, where the product URL is the one page for every variant.
-		const isVariantUrl = !!activeVariant?.customFields?.slug;
-		// The bare product URL itself (no variant slug in the address).
+		// The bare product URL is not redirected and preselects nothing: it shows the product
+		// itself (product name, description, images, "from" price) and the shopper picks an
+		// option, which -- like listings and refreshes -- lands on that variant's own URL.
+		// The bare URL isn't linked anywhere; for search it defers to a representative variant
+		// (first in-stock, else first) via canonical, so only variant URLs are indexed. A
+		// canonical (unlike a 301) is fine to move as stock changes: Google simply re-reads it.
 		const isProductUrl = activeVariantId === null;
-		// Canonical = the represented variant's own URL (self-referencing on a variant URL),
-		// never another variant. pageSlug also feeds this page's other self-referencing links
-		// (reviews, "see customer reviews", rating filters, share link).
+		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : null;
+		const schemaVariant = activeVariant ?? product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0];
+		// True on a specific variant's own URL (the normal case).
+		const isVariantUrl = !!activeVariant?.customFields?.slug;
+		// pageSlug is the URL being viewed -- feeds this page's self-referencing links (reviews,
+		// "see customer reviews", rating filters, share link). The canonical is that same URL on
+		// a variant page, and the representative variant's URL on the bare product URL.
 		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
-		const canonicalUrl = `${url.origin}${localizePath(`/products/${pageSlug}`, locale)}`;
+		const canonicalSlug = schemaVariant?.customFields?.slug || product.slug;
+		const canonicalUrl = `${url.origin}${localizePath(`/products/${canonicalSlug}`, locale)}`;
 
 		// Real co-purchase recommendations ("customers who bought this also bought").
 		// Empty until orders with 2+ products have been paid (cold start for a young
@@ -650,7 +657,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
 		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, schemaVariantId: schemaVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1013,7 +1020,7 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, schemaVariantId, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
 	const t = PDP_COPY[locale];
 	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
 	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
@@ -1024,7 +1031,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			const v = product.variants.find((v) => v.id === selectedVariantId);
 			if (v) return Object.fromEntries(v.options.map((o) => [o.group.code, o.name]));
 		}
-		return Object.fromEntries(optionGroups.map((g) => [g.code, g.values[0]]));
+		// A product with only one variant has nothing to choose -- select it.
+		if (product.variants.length === 1) return Object.fromEntries(product.variants[0].options.map((o) => [o.group.code, o.name]));
+		// Bare product URL: nothing preselected; the shopper picks an option.
+		return {} as Record<string, string>;
 	})();
 	const [purchaseType, setPurchaseType] = useState<"subscribe" | "once">("once");
 	const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlan[]>([]);
@@ -1168,7 +1178,12 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// Subscribe & Save — which plans (if any) this variant is eligible for.
 	// Empty array = variant isn't enrolled in any subscription plan on the backend.
 	useEffect(() => {
-		if (!activeVariant?.id) return;
+		if (!activeVariant?.id) {
+			setSubscriptionPlans([]);
+			setSelectedPlanId(null);
+			setPurchaseType("once");
+			return;
+		}
 		let cancelled = false;
 		fetch(`/api/subscription-plans?variantId=${encodeURIComponent(activeVariant.id)}&lang=${locale}`)
 			.then((r) => r.json() as Promise<{ plans: SubscriptionPlan[] }>)
@@ -1221,6 +1236,12 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	}, [cartFetcher.state, cartFetcher.data]);
 
 	const price = activeVariant?.price ?? null;
+	// Bare product URL (no option picked yet): the price card shows "From <lowest price>"
+	// and stock across all options, and Add to Cart asks for an option first.
+	const noSelection = !activeVariant;
+	const fromPrice = noSelection && product.variants.length > 0 ? Math.min(...product.variants.map((v) => v.price)) : null;
+	const anyInStock = product.variants.some((v) => isInStock(v.stockLevel));
+	const currencyCode = activeVariant?.currencyCode ?? product.variants[0]?.currencyCode ?? "QAR";
 	const rrp = activeVariant?.customFields?.rrp ?? null;
 	const hasDiscount = rrp !== null && price !== null && rrp > price;
 	const discountPct = hasDiscount ? Math.round(100 - (price! / rrp!) * 100) : 0;
@@ -1378,7 +1399,10 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const JSONLD_DESCRIPTION_MAX = 5000;
 	const capDescription = (text: string) => (text.length <= JSONLD_DESCRIPTION_MAX ? text : `${text.slice(0, JSONLD_DESCRIPTION_MAX).replace(/\s+\S*$/, "")}…`);
 	const productDescriptionText = product.customFields?.aiOverview?.trim() || product.customFields?.metaDescription?.trim() || plainText(product.description);
-	const variantDescriptionText = plainText(activeVariant?.customFields?.additionalInfo);
+	// The variant the structured data describes in full: the selected one, or on the bare
+	// product URL (nothing selected) the representative variant its canonical points at.
+	const schemaVariant = activeVariant ?? product.variants.find((v) => v.id === schemaVariantId) ?? null;
+	const variantDescriptionText = plainText(schemaVariant?.customFields?.additionalInfo);
 	const groupJsonLdDescription = capDescription(productDescriptionText || variantDescriptionText);
 	const variantJsonLdDescription = capDescription(isProductUrl ? productDescriptionText || variantDescriptionText : variantDescriptionText || productDescriptionText);
 
@@ -1416,7 +1440,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			"@type": "Product",
 			name: variantDisplayTitle(v) ?? product.name,
 			url: variantUrl(v),
-			...(v.id === activeVariant?.id && variantJsonLdDescription && { description: variantJsonLdDescription }),
+			...(v.id === schemaVariant?.id && variantJsonLdDescription && { description: variantJsonLdDescription }),
 			...(imageUrl && { image: resolveImage(imageUrl, vendureBase) }),
 			...variantIdentity(v),
 		};
@@ -1477,7 +1501,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				productGroupID: product.id,
 				...(hasSizeOption && { variesBy: ["https://schema.org/size"] }),
 				hasVariant: isMultiPage
-					? product.variants.map((v) => (v.id === activeVariant?.id ? variantJsonLd(v) : { "@type": "Product", url: variantUrl(v) }))
+					? product.variants.map((v) => (v.id === schemaVariant?.id ? variantJsonLd(v) : { "@type": "Product", url: variantUrl(v) }))
 					: product.variants.map(variantJsonLd),
 			};
 
@@ -1706,7 +1730,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									{/* Stock status + SKU */}
 									<div className="flex items-center justify-between pb-3 border-b border-gray-100">
 										<div className="flex items-center gap-1.5">
-											{inStock ? (
+											{(noSelection ? anyInStock : inStock) ? (
 												<>
 													<CheckCircle size={15} className="text-green-500" />
 													<span className="text-xs font-medium text-green-600">{t.inStock}</span>
@@ -1729,7 +1753,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									    already shows its own (crossed-out / discounted) price breakdown */}
 									{subscriptionPlans.length === 0 && (
 										<div>
-											<div className="text-2xl font-black text-black">{price !== null ? formatCurrency(price, activeVariant?.currencyCode ?? "QAR", locale) : "-"}</div>
+											<div className="text-2xl font-black text-black">{price !== null ? formatCurrency(price, currencyCode, locale) : fromPrice !== null ? t.fromPrice(formatCurrency(fromPrice, currencyCode, locale)) : "-"}</div>
 											{pricePerServing !== null && <div className="text-xs text-gray-500 mt-0.5">{t.perServing(formatCurrency(pricePerServing, activeVariant?.currencyCode ?? "QAR", locale))}</div>}
 											{hasDiscount && rrp !== null && (
 												<div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -1789,7 +1813,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 											</div>
 										)}
 										{/* Delivery promise and area fee for the picked location */}
-										<DeliveryEstimate priceCents={price} qty={qty} currencyCode={activeVariant?.currencyCode ?? "QAR"} isExpress={isExpressDelivery} inStock={inStock} />
+										{!noSelection && <DeliveryEstimate priceCents={price} qty={qty} currencyCode={currencyCode} isExpress={isExpressDelivery} inStock={inStock} />}
 
 										{/* Quantity stepper */}
 										<div className="flex items-center justify-between gap-3">
@@ -1804,8 +1828,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 											</div>
 										</div>
 
-										{/* Add to Cart, or Notify Me (back-in-stock email) when sold out */}
-										{inStock ? (
+										{/* Add to Cart, or Notify Me (back-in-stock email) when sold out; on the bare
+										    product URL, a disabled prompt until an option is picked */}
+										{noSelection ? (
+											<button disabled className="w-full text-white font-bold text-base py-4 bg-gray-300 cursor-not-allowed rounded-full">
+												{t.selectAnOption}
+											</button>
+										) : inStock ? (
 											<button
 												disabled={!inStock || cartFetcher.state !== "idle"}
 												onClick={() => {
@@ -1831,7 +1860,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 
 									{/* Wishlist + Share — moved here from the gallery's floating icons */}
 									<div className="flex items-center justify-between gap-6">
-										<button onClick={() => toggle(wishlistItem)} className="flex items-center gap-1.5 text-sm text-gray-600 hover:text-red-500 transition-colors">
+										<button onClick={() => !noSelection && toggle(wishlistItem)} disabled={noSelection}className="flex items-center gap-1.5 text-sm text-gray-600 hover:text-red-500 transition-colors">
 											<Heart size={16} fill={wishlisted ? "currentColor" : "none"} className={wishlisted ? "text-red-500" : ""} />
 											{wishlisted ? t.removeFromWishlist : t.addToWishlist}
 										</button>
@@ -1858,7 +1887,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									</div>
 								</div>
 								{/* Bundle offers */}
-								<ProductBundleOffers productId={product.id} triggerVariantId={activeVariant?.id ?? ""} triggerVariantPrice={activeVariant?.priceWithTax || activeVariant?.price || 0} triggerImage={activeVariant?.featuredAsset?.preview || product.featuredAsset?.preview} placement="below" vendureBase={vendureBase} />
+								{activeVariant && <ProductBundleOffers productId={product.id} triggerVariantId={activeVariant.id} triggerVariantPrice={activeVariant?.priceWithTax || activeVariant?.price || 0} triggerImage={activeVariant?.featuredAsset?.preview || product.featuredAsset?.preview} placement="below" vendureBase={vendureBase} />}
 
 								{/* WhatsApp Inquiry */}
 								{/* <a href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(`Hi, I'm interested in this product and would like to enquire:\n\n*${product.name}*\n\n${typeof window !== "undefined" ? window.location.href : ""}`)}`} target="_blank" rel="noopener noreferrer" translate="no" className="flex mt-4 items-center justify-center gap-2 w-full bg-green-500 hover:bg-[#128C7E] text-white font-semibold text-sm py-3 rounded-full transition-colors">
