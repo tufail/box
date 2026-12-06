@@ -1364,7 +1364,9 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// A variant page of a product that has its own parent page links up to it (product name ->
 	// bare product URL) before naming itself -- the internal link that lets the parent rank
 	// for broad product-family searches.
-	if (hasParentPage && activeVariant) breadcrumbs.push({ label: product.name, href: `/products/${product.slug}` });
+	// Only on a variant's own URL -- not on the parent page itself, where the browser
+	// preselects an option (that preselection must not change the parent's breadcrumb).
+	if (hasParentPage && !isProductUrl && activeVariant) breadcrumbs.push({ label: product.name, href: `/products/${product.slug}` });
 	// On a per-variant page the H1 and Product schema use the variant's full title, so the
 	// last crumb (and BreadcrumbList schema) must too, or the page names itself two ways.
 	// The last crumb has no href; in BreadcrumbList it resolves to this page's canonical URL.

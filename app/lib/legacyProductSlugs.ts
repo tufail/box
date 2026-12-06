@@ -14,6 +14,12 @@ export const LEGACY_PRODUCT_SLUG_REDIRECTS: Record<string, string> = {
 	// Product slug renamed when the 5lbs and 1.34lbs sizes became one product; the old
 	// product URL goes to the new parent (product-family) page.
 	"dymatize-iso100-hydrolyzed-whey-protein-isolate-5lbs": "dymatize-iso-100-hydrolyzed-whey-protein-isolate",
+	// ON Gold Standard: the separate 1lb / 2lbs / 5lbs / 10lbs products were merged into one
+	// product; each old product URL goes to the new parent page.
+	"optimum-nutrition-gold-standard-whey-2lbs": "optimum-nutrition-gold-standard-whey",
+	"optimum-nutrition-gold-standard-whey-5lbs": "optimum-nutrition-gold-standard-whey",
+	"optimum-nutrition-gold-standard-100-whey-1lb": "optimum-nutrition-gold-standard-whey",
+	"optimum-nutrition-gold-standard-100-whey-10lbs": "optimum-nutrition-gold-standard-whey",
 };
 
 // Renamed slug prefixes: [old prefix, new prefix]. Only tried after the requested slug has
