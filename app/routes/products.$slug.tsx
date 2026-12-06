@@ -1454,10 +1454,24 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// variesBy only lists values Google supports -- flavour has none, so it's carried
 	// in each variant's name instead.
 	const variantUrl = (v: ProductDetailVariant) => (v.customFields?.slug ? `${siteOrigin}${localizePath(`/products/${v.customFields.slug}`, locale)}` : canonicalUrl);
+	// `size` is the package weight/volume (e.g. "5lbs (2.3kg)", "1.34 lbs"), not a serving
+	// count: some variants' sizeSpecifications hold only "20 Servings", while the weight is
+	// in the size option or the variant name. First weight found in sizeSpecifications, then
+	// the size option, then the variant name; otherwise sizeSpecifications as-is (e.g.
+	// "120 Capsules" for products sold by count).
+	const WEIGHT_RE = /\d+(?:\.\d+)?\s*(?:lbs?|kg|g|oz|ml|l)\b(?:\s*\([^)]*\))?/i;
+	const variantSize = (v: ProductDetailVariant) => {
+		const sizeOption = v.options.find((o) => /size/i.test(o.group.code))?.name;
+		for (const text of [v.customFields?.sizeSpecifications, sizeOption, v.name]) {
+			const weight = text?.match(WEIGHT_RE)?.[0];
+			if (weight) return weight.replace(/\s+/g, " ").trim();
+		}
+		return v.customFields?.sizeSpecifications?.trim() || sizeOption || null;
+	};
 	const variantIdentity = (v: ProductDetailVariant) => ({
 		...(v.sku && { sku: v.sku, mpn: v.sku }),
 		...(v.customFields?.gtin12 && { gtin12: v.customFields.gtin12 }),
-		...(v.customFields?.sizeSpecifications && { size: v.customFields.sizeSpecifications }),
+		...(variantSize(v) && { size: variantSize(v) }),
 		offers: offerFor(v),
 	});
 	const variantJsonLd = (v: ProductDetailVariant) => {
