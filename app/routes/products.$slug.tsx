@@ -1306,12 +1306,19 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// Full category trail (e.g. Sports Nutrition > Protein > Whey Protein > Whey Protein
 	// Isolate), not just the leaf -- Google shows this path in the search result and it
 	// passes internal links up to every ancestor category page. Uses the product's
-	// deepest collection (ties keep the later one, matching the previous leaf choice);
-	// each ancestor links to its own deep /c/ path, same as c.$.tsx's breadcrumb.
+	// deepest collection. A product often sits in several collections of the same depth
+	// (e.g. Protein > Whey Protein AND Protein > Women Protein Powders); ties go to the one
+	// whose trail contains the product's "category" facet value (its primary category, e.g.
+	// "Whey Protein"), then to the first. Each ancestor links to its own deep /c/ path, same
+	// as c.$.tsx's breadcrumb.
+	const realDepth = (c: (typeof product.collections)[number]) => c.breadcrumbs.filter((b) => b.name !== "__root_collection__").length;
+	const matchesCategory = (c: (typeof product.collections)[number]) => !!category && c.breadcrumbs.some((b) => b.name.trim().toLowerCase() === category.trim().toLowerCase());
 	const trailCollection = product.collections.reduce<(typeof product.collections)[number] | null>((best, c) => {
-		const depth = c.breadcrumbs.filter((b) => b.name !== "__root_collection__").length;
-		const bestDepth = best ? best.breadcrumbs.filter((b) => b.name !== "__root_collection__").length : -1;
-		return depth >= bestDepth ? c : best;
+		if (!best) return c;
+		const depth = realDepth(c);
+		const bestDepth = realDepth(best);
+		if (depth !== bestDepth) return depth > bestDepth ? c : best;
+		return matchesCategory(c) && !matchesCategory(best) ? c : best;
 	}, null);
 	if (trailCollection) {
 		const realCrumbs = trailCollection.breadcrumbs.filter((b) => b.name !== "__root_collection__");
