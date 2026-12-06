@@ -578,26 +578,25 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		// listing, card and internal link on the site points at a variant URL, so each variant
 		// URL is its own self-canonical page, tied to its siblings by the ProductGroup markup
 		// (shared productGroupID) rather than by a canonical.
-		// The bare product URL isn't linked anywhere and would duplicate a variant page, so it
-		// 301s to the product's FIRST variant (by position, deliberately not by stock: a
-		// permanent redirect whose target changed with stock levels would keep moving the
-		// URL Google has cached). The `!==` guard stops a loop for the (rare) product whose
-		// first variant slug is the product slug itself.
-		if (activeVariantId === null) {
-			const defaultVariantSlug = product.variants[0]?.customFields?.slug;
-			if (defaultVariantSlug && defaultVariantSlug !== slugParam) {
-				throw redirect(`${localizePath(`/products/${defaultVariantSlug}`, locale)}${url.search}`, 301);
-			}
-		}
-
-		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : product.variants[0];
-		// True when this page is a specific variant's own URL (the normal case). False only
-		// for products whose variants have no slugs of their own, where the product URL is
-		// the one page for every variant.
-		const isVariantUrl = !!(activeVariantId && activeVariant?.customFields?.slug);
-		// Self-referencing canonical: a variant URL canonicalizes to itself, never to the
-		// product URL or another variant. pageSlug also feeds this page's other
-		// self-referencing links (reviews, "see customer reviews", rating filters).
+		// The bare product URL is not redirected: it renders the page with the first in-stock
+		// variant preselected (falling back to the first variant when all are out of stock),
+		// and the option pills link on to the variant URLs as usual. Because that page is
+		// the same content as the preselected variant's own page, it declares that variant URL
+		// as its canonical, so only variant URLs are indexed and the bare URL never competes
+		// with them as a duplicate. A canonical (unlike a 301) is fine to move as stock
+		// changes: Google simply re-reads it.
+		const activeVariant = activeVariantId
+			? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0])
+			: (product.variants.find((v) => isInStock(v.stockLevel)) ?? product.variants[0]);
+		// True when the page represents one specific variant that has its own URL -- on that
+		// variant's URL or on the bare product URL preselecting it. False only for products
+		// whose variants have no slugs, where the product URL is the one page for every variant.
+		const isVariantUrl = !!activeVariant?.customFields?.slug;
+		// The bare product URL itself (no variant slug in the address).
+		const isProductUrl = activeVariantId === null;
+		// Canonical = the represented variant's own URL (self-referencing on a variant URL),
+		// never another variant. pageSlug also feeds this page's other self-referencing links
+		// (reviews, "see customer reviews", rating filters, share link).
 		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
 		const canonicalUrl = `${url.origin}${localizePath(`/products/${pageSlug}`, locale)}`;
 
@@ -651,7 +650,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
 		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1014,7 +1013,7 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, canonicalUrl, pageSlug, isVariantUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
 	const t = PDP_COPY[locale];
 	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
 	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
@@ -1362,7 +1361,8 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// product-level text: the AI Overview (written for AI assistants), the curated meta
 	// description, then the product description. The variant described in full on this page
 	// gets its own description (customFields.additionalInfo -- what the Description tab
-	// shows), falling back to the product-level text.
+	// shows), falling back to the product-level text. On the bare product URL everything
+	// uses the product-level text, since that address represents the product.
 	const plainText = (html: string | null | undefined) =>
 		(html ?? "")
 			.replace(/<[^>]+>/g, " ")
@@ -1380,7 +1380,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const productDescriptionText = product.customFields?.aiOverview?.trim() || product.customFields?.metaDescription?.trim() || plainText(product.description);
 	const variantDescriptionText = plainText(activeVariant?.customFields?.additionalInfo);
 	const groupJsonLdDescription = capDescription(productDescriptionText || variantDescriptionText);
-	const variantJsonLdDescription = capDescription(variantDescriptionText || productDescriptionText);
+	const variantJsonLdDescription = capDescription(isProductUrl ? productDescriptionText || variantDescriptionText : variantDescriptionText || productDescriptionText);
 
 	// image is a required field for Product rich results — Search Console flagged
 	// products missing it entirely, which happened whenever featuredAsset wasn't
