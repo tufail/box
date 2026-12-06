@@ -606,23 +606,29 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		//   selection, on the bare URL too, and the bare URL canonicalizes to the variant's URL
 		//   (same content). Also right when the variant's slug equals the product's slug,
 		//   which resolves here as a product, not a variant.
-		// "Nothing to choose" also covers a product whose variants carry no options at all (no
-		// option group, so no pills): its first variant is the page's data -- matching the
-		// component, which selects variants[0] when there are no option groups.
+		// Auto-selection on the bare URL happens only when there is nothing to choose: the
+		// variants carry no options at all (no option group, so no pills). The first variant is
+		// then the page's data -- matching the component, which selects variants[0] when there
+		// are no option groups. A product with any option group, even a single variant with a
+		// single option (e.g. "Unflavored"), shows the bare URL with nothing selected, like
+		// any other parent page; the shopper picks the option.
 		const hasNoOptions = product.variants.every((v) => v.options.length === 0);
-		const onlyVariant = product.variants.length === 1 || hasNoOptions ? (product.variants[0] ?? null) : null;
+		const onlyVariant = hasNoOptions ? (product.variants[0] ?? null) : null;
 		const isProductUrl = activeVariantId === null && !onlyVariant;
 		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
 		// True when the page is about one specific variant: on its own URL (the normal case),
-		// or a single-variant product on any of its URLs. Drives the variant title in the
-		// H1, meta title and last breadcrumb.
+		// or an option-less product on any of its URLs. Drives the variant title in the H1,
+		// meta title and last breadcrumb.
 		const isVariantUrl = !!activeVariant?.customFields?.slug || !!onlyVariant;
 		// pageSlug is the URL being viewed -- feeds this page's self-referencing links (reviews,
-		// "see customer reviews", rating filters, share link) and the canonical. Always
-		// self-referencing, except a single-variant product's bare URL, which points at its
-		// variant's URL.
+		// "see customer reviews", rating filters, share link).
 		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
-		const canonicalUrl = `${url.origin}${localizePath(`/products/${pageSlug}`, locale)}`;
+		// Canonical: self-referencing, except a single-variant product's bare URL, which points
+		// at its one variant's URL -- with only one purchasable item there is no product family
+		// to rank for, so the variant URL (the one listings link to) is the only indexed page.
+		const singleVariantSlug = product.variants.length === 1 ? product.variants[0].customFields?.slug : null;
+		const canonicalSlug = isProductUrl && singleVariantSlug ? singleVariantSlug : pageSlug;
+		const canonicalUrl = `${url.origin}${localizePath(`/products/${canonicalSlug}`, locale)}`;
 		// Whether this product has its own parent page distinct from every variant page (multi-
 		// variant, every variant with its own slug different from the product slug) -- the
 		// variant breadcrumb links to it. Shared with the sitemap so both apply the same rule.
@@ -1052,9 +1058,9 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			const v = product.variants.find((v) => v.id === selectedVariantId);
 			if (v) return Object.fromEntries(v.options.map((o) => [o.group.code, o.name]));
 		}
-		// A product with only one variant has nothing to choose -- select it.
-		if (product.variants.length === 1) return Object.fromEntries(product.variants[0].options.map((o) => [o.group.code, o.name]));
-		// Bare product URL: nothing preselected; the shopper picks an option.
+		// Bare product URL: nothing preselected; the shopper picks an option -- even when there
+		// is only one. (A product with no option groups at all is selected by the loader, and
+		// activeVariant below falls back to its first variant.)
 		return {} as Record<string, string>;
 	})();
 	const [purchaseType, setPurchaseType] = useState<"subscribe" | "once">("once");
@@ -1527,7 +1533,9 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				"@context": "https://schema.org",
 				"@type": "Product",
 				...productLevelJsonLd,
-				name: variantDisplayTitle(onlyVariant) ?? product.name,
+				// On the bare URL (nothing selected, H1 = product name) the name matches the
+				// page; the offer is still the one variant's, which is what the page sells.
+				name: (!isProductUrl && variantDisplayTitle(onlyVariant)) || product.name,
 				url: canonicalUrl,
 				...(variantJsonLdDescription && { description: variantJsonLdDescription }),
 				...variantIdentity(onlyVariant),
