@@ -1350,7 +1350,14 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	}, null);
 	if (trailCollection) {
 		const realCrumbs = trailCollection.breadcrumbs.filter((b) => b.name !== "__root_collection__");
+		// At most 3 collection levels, keeping the most specific ones (e.g. Protein > Whey
+		// Protein > Whey Protein Isolate rather than starting at Sports Nutrition): the closest
+		// categories are the most relevant to the product and get the internal link. Each crumb
+		// still links to its own full /c/ path.
+		const MAX_COLLECTION_CRUMBS = 3;
+		const firstShown = Math.max(0, realCrumbs.length - MAX_COLLECTION_CRUMBS);
 		realCrumbs.forEach((crumb, i) => {
+			if (i < firstShown) return;
 			breadcrumbs.push({ label: crumb.name, href: buildCollectionPath(realCrumbs.slice(0, i + 1)) });
 		});
 	}
