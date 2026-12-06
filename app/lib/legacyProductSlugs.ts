@@ -1,6 +1,7 @@
 // Old product URLs that are still indexed or linked somewhere after a product was renamed
 // or resized. A plain 404 on an old URL loses whatever ranking and links it had; a 301 to
-// the current page carries them over. Shared by the product page and its /reviews page.
+// the current page carries them over. Used by the product page (its old /reviews URL simply
+// redirects to the product page, which applies these rules).
 
 // Exact old slug -> current slug. Checked before any lookup, so the target must be live.
 export const LEGACY_PRODUCT_SLUG_REDIRECTS: Record<string, string> = {

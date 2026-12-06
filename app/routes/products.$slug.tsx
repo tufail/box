@@ -28,6 +28,7 @@ import { useWishlist, type WishlistItem } from "~/context/WishlistContext";
 import { SITE_NAME, SITE_URL } from "~/lib/seo";
 import { getLocaleFromPathname, localizePath, stripLocalePrefix, hreflangTags } from "~/lib/i18n";
 import { hasParentPage as productHasParentPage } from "~/lib/sitemapProductGroups";
+import { WriteReviewModal, AllReviewsModal, NO_REVIEW_FILTERS, type ReviewFilters } from "~/components/ProductReviewModals";
 import { LEGACY_PRODUCT_SLUG_REDIRECTS, legacyPrefixCandidates } from "~/lib/legacyProductSlugs";
 import { buildCollectionPath } from "~/graphql/collection";
 import { formatPrice as formatCurrency } from "~/lib/currency";
@@ -1092,6 +1093,23 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const { notify } = useNotification();
 	const rootData = useSession();
 
+	// Reviews are read and written in popups on this page (the old /reviews page now
+	// 301s here). allReviewsFilters !== null means the "all reviews" popup is open.
+	const [writeReviewOpen, setWriteReviewOpen] = useState(false);
+	const [allReviewsFilters, setAllReviewsFilters] = useState<ReviewFilters | null>(null);
+	const openAllReviews = (filters?: Partial<ReviewFilters>) => setAllReviewsFilters({ ...NO_REVIEW_FILTERS, ...filters });
+	// Coming back from sign-in (?review=write) or an old "/reviews#write" link (redirected
+	// here with #write): open the write popup, then tidy the URL.
+	useEffect(() => {
+		const url = new URL(window.location.href);
+		if (url.searchParams.get("review") === "write" || url.hash === "#write") {
+			setWriteReviewOpen(true);
+			url.searchParams.delete("review");
+			url.hash = "";
+			window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+		}
+	}, []);
+
 	// React Router keeps this component mounted across client-side navigations
 	// between two /products/:slug URLs -- including the EN <-> AR language switch,
 	// since /products/:slug and /ar/products/:slug render this same component -- so
@@ -1678,15 +1696,15 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									</div>
 									{ratingSummary && ratingSummary.totalReviews > 0 ? (
 										<div className="mt-1.5">
-											<RatingSummaryBadge summary={ratingSummary} pageSlug={pageSlug} />
+											<RatingSummaryBadge summary={ratingSummary} onOpenAll={() => openAllReviews()} />
 										</div>
 									) : (
 										<div className="mt-1.5 flex items-center gap-1.5">
 											<Stars value={0} size={14} />
 											<span className="text-sm text-gray-500 font-medium">0 {t.reviewsCap}</span>
-											<Link to={`/products/${pageSlug}/reviews#write`} className="text-sm font-semibold text-primary underline">
+											<button type="button" onClick={() => setWriteReviewOpen(true)} className="text-sm font-semibold text-primary underline">
 												{t.writeAReview}
-											</Link>
+											</button>
 										</div>
 									)}
 								</div>
@@ -2067,7 +2085,22 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				</div>
 			)}
 			{/* ── Ratings & Reviews ── */}
-			<div className="container mx-auto px-4 mt-12 mb-10">{ratingSummary && ratingSummary.totalReviews > 0 ? <RatingPanel summary={ratingSummary} productSlug={product.slug} pageSlug={pageSlug} productName={product.name} initialReviews={initialReviews} /> : <NoReviews pageSlug={pageSlug} />}</div>
+			<div className="container mx-auto px-4 mt-12 mb-10">{ratingSummary && ratingSummary.totalReviews > 0 ? <RatingPanel summary={ratingSummary} productSlug={product.slug} productName={product.name} initialReviews={initialReviews} onWrite={() => setWriteReviewOpen(true)} onOpenAll={openAllReviews} /> : <NoReviews onWrite={() => setWriteReviewOpen(true)} />}</div>
+			{writeReviewOpen && <WriteReviewModal pageSlug={pageSlug} productId={product.id} customer={rootData?.activeCustomer ?? null} onClose={() => setWriteReviewOpen(false)} />}
+			{allReviewsFilters && ratingSummary && (
+				<AllReviewsModal
+					productSlug={product.slug}
+					productName={product.name}
+					summary={ratingSummary}
+					initialFilters={allReviewsFilters}
+					isLoggedIn={!!rootData?.activeCustomer}
+					onWrite={() => {
+						setAllReviewsFilters(null);
+						setWriteReviewOpen(true);
+					}}
+					onClose={() => setAllReviewsFilters(null)}
+				/>
+			)}
 
 			{similarProducts.length > 0 && (
 				<HomeTopSelling
@@ -2167,7 +2200,7 @@ function ReviewCard({ review, productName, compact = false, onVote, isLoggedIn }
 
 // ── Rating Summary Badge (hover dropdown) ────────────────────────────────────
 
-function RatingSummaryBadge({ summary, pageSlug }: { summary: ProductRatingSummary; pageSlug: string }) {
+function RatingSummaryBadge({ summary, onOpenAll }: { summary: ProductRatingSummary; onOpenAll: () => void }) {
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const maxCount = Math.max(...summary.distribution.map((d) => d.count), 1);
@@ -2223,9 +2256,16 @@ function RatingSummaryBadge({ summary, pageSlug }: { summary: ProductRatingSumma
 							})}
 						</div>
 
-						<Link to={`/products/${pageSlug}/reviews`} onClick={() => setOpen(false)} className="block w-full text-center bg-[#3b8578] hover:bg-[#2e6b61] text-white text-sm font-semibold py-2.5 rounded-full transition-colors">
+						<button
+							type="button"
+							onClick={() => {
+								setOpen(false);
+								onOpenAll();
+							}}
+							className="block w-full text-center bg-[#3b8578] hover:bg-[#2e6b61] text-white text-sm font-semibold py-2.5 rounded-full transition-colors"
+						>
 							{t.seeCustomerReviews}
-						</Link>
+						</button>
 					</div>
 				</div>
 			)}
@@ -2235,7 +2275,7 @@ function RatingSummaryBadge({ summary, pageSlug }: { summary: ProductRatingSumma
 
 // ── No Reviews ───────────────────────────────────────────────────────────────
 
-function NoReviews({ pageSlug }: { pageSlug: string }) {
+function NoReviews({ onWrite }: { onWrite: () => void }) {
 	const t = PDP_COPY[getLocaleFromPathname(useLocation().pathname)];
 	return (
 		<section aria-label={t.customerReviewsAria}>
@@ -2247,9 +2287,9 @@ function NoReviews({ pageSlug }: { pageSlug: string }) {
 					))}
 				</div>
 				<p className="text-gray-500 text-sm">{t.noOneReviewedYet}</p>
-				<Link to={`/products/${pageSlug}/reviews#write`} className="text-primary underline font-semibold text-sm hover:text-primary/80 transition-colors">
+				<button type="button" onClick={onWrite} className="text-primary underline font-semibold text-sm hover:text-primary/80 transition-colors">
 					{t.writeAReview}
-				</Link>
+				</button>
 			</div>
 		</section>
 	);
@@ -2269,10 +2309,9 @@ function getSortOptions(t: (typeof PDP_COPY)[keyof typeof PDP_COPY]): { value: R
 
 // productSlug (always the base product slug) feeds the data fetch — reviews
 // are a shared, product-level pool, so the aggregate query has to stay on the
-// same slug regardless of variant. pageSlug (this page's own URL, variant or
-// bare) feeds every link on the page instead, so "Write a Review" etc. never
-// send the visitor to a different URL than the one they're already on.
-function RatingPanel({ summary, productSlug, pageSlug, productName, initialReviews }: { summary: ProductRatingSummary; productSlug: string; pageSlug: string; productName: string; initialReviews: ReviewItem[] }) {
+// same slug regardless of variant. Writing a review and browsing every review
+// happen in popups on this page (onWrite / onOpenAll), never on a separate URL.
+function RatingPanel({ summary, productSlug, productName, initialReviews, onWrite, onOpenAll }: { summary: ProductRatingSummary; productSlug: string; productName: string; initialReviews: ReviewItem[]; onWrite: () => void; onOpenAll: (filters?: Partial<ReviewFilters>) => void }) {
 	const t = PDP_COPY[getLocaleFromPathname(useLocation().pathname)];
 	const SORT_OPTIONS = getSortOptions(t);
 	const maxCount = Math.max(...summary.distribution.map((d) => d.count), 1);
@@ -2323,9 +2362,9 @@ function RatingPanel({ summary, productSlug, pageSlug, productName, initialRevie
 			{/* Header */}
 			<div className="flex items-center justify-between gap-4 mb-6">
 				<h2 className="font-heading text-xl font-extrabold text-black">{t.customerReviews}</h2>
-				<Link to={`/products/${pageSlug}/reviews#write`} className="shrink-0 bg-black hover:bg-gray-800 text-white font-semibold text-sm px-5 py-2 rounded-full transition-colors">
+				<button type="button" onClick={onWrite} className="shrink-0 bg-black hover:bg-gray-800 text-white font-semibold text-sm px-5 py-2 rounded-full transition-colors">
 					{t.writeAReview}
-				</Link>
+				</button>
 			</div>
 
 			<div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-8 items-start">
@@ -2344,14 +2383,14 @@ function RatingPanel({ summary, productSlug, pageSlug, productName, initialRevie
 							const count = summary.distribution.find((d) => d.rating === star)?.count ?? 0;
 							const pct = Math.round((count / maxCount) * 100);
 							return (
-								<Link key={star} to={`/products/${pageSlug}/reviews?rating=${star}`} className="flex items-center gap-2 group rounded-lg px-1 py-0.5 hover:bg-gray-50 transition-colors">
+								<button type="button" key={star} onClick={() => onOpenAll({ rating: star })} className="flex items-center gap-2 w-full group rounded-lg px-1 py-0.5 hover:bg-gray-50 transition-colors">
 									<span className="text-xs text-gray-500 w-4 text-end shrink-0">{star}</span>
 									<Star size={10} className="text-amber-400 shrink-0" fill="currentColor" />
 									<div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
 										<div className="h-full bg-amber-400 rounded-full group-hover:bg-amber-500 transition-all" style={{ width: `${pct}%` }} />
 									</div>
 									<span className="text-xs text-gray-400 w-12 shrink-0 text-end">{count.toLocaleString()}</span>
-								</Link>
+								</button>
 							);
 						})}
 					</div>
@@ -2359,14 +2398,14 @@ function RatingPanel({ summary, productSlug, pageSlug, productName, initialRevie
 					<div>
 						<p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{t.filter}</p>
 						<div className="space-y-1">
-							<Link to={`/products/${pageSlug}/reviews?verified=true`} className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">
+							<button type="button" onClick={() => onOpenAll({ verified: true })} className="flex items-center gap-2 w-full text-sm px-2 py-1.5 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">
 								<BadgeCheck size={13} />
 								{t.verifiedOnly}
-							</Link>
-							<Link to={`/products/${pageSlug}/reviews?images=true`} className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">
+							</button>
+							<button type="button" onClick={() => onOpenAll({ images: true })} className="flex items-center gap-2 w-full text-sm px-2 py-1.5 rounded-lg hover:bg-gray-50 text-gray-600 transition-colors">
 								<ImagePlus size={13} />
 								{t.withPhotos}
-							</Link>
+							</button>
 						</div>
 					</div>
 				</div>
@@ -2398,9 +2437,9 @@ function RatingPanel({ summary, productSlug, pageSlug, productName, initialRevie
 
 					{totalReviews > 5 && (
 						<div className="pt-2">
-							<Link to={`/products/${pageSlug}/reviews`} className="w-full block text-center bg-[#3b8578] hover:bg-[#2e6b61] text-white font-semibold text-sm py-3 rounded-full transition-colors">
+							<button type="button" onClick={() => onOpenAll()} className="w-full block text-center bg-[#3b8578] hover:bg-[#2e6b61] text-white font-semibold text-sm py-3 rounded-full transition-colors">
 								{t.moreReviews(totalReviews.toLocaleString())}
-							</Link>
+							</button>
 						</div>
 					)}
 				</div>
