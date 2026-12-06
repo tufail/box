@@ -86,7 +86,6 @@ const PDP_COPY = {
 		trustBadges: (express: boolean, freeShippingAmount: string) => [{ title: "Free Delivery in Doha", subtitle: `Orders over QAR ${freeShippingAmount}` }, express ? { title: "Same day delivery", subtitle: "Within 2 hours" } : { title: "Standard delivery", subtitle: "2-6 business days" }, { title: "Secure payment", subtitle: "Cards & COD" }, { title: "Easy returns", subtitle: "Within 7 days" }],
 		productVideo: "Product Video",
 		youMay: "You May",
-		onlyIn: (values: string) => `Only in ${values}`,
 		alsoLike: "also like",
 		verified: "Verified",
 		customerPhotoAlt: "Customer photo",
@@ -162,7 +161,6 @@ const PDP_COPY = {
 		trustBadges: (express: boolean, freeShippingAmount: string) => [{ title: "توصيل مجاني في الدوحة", subtitle: `طلبات فوق QAR ${freeShippingAmount}` }, express ? { title: "توصيل في نفس اليوم", subtitle: "خلال ساعتين" } : { title: "توصيل قياسي", subtitle: "2-6 أيام عمل" }, { title: "دفع آمن", subtitle: "بطاقات أو عند الاستلام" }, { title: "إرجاع سهل", subtitle: "خلال 7 أيام" }],
 		productVideo: "فيديو المنتج",
 		youMay: "قد",
-		onlyIn: (values: string) => `متوفر فقط في ${values}`,
 		alsoLike: "يعجبك أيضًا",
 		verified: "موثّق",
 		customerPhotoAlt: "صورة من العميل",
@@ -1700,29 +1698,18 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 														// Primary-group pills lead to an in-stock variant whenever that value has one.
 														const matchedVariant = isPrimaryGroup ? findPrimaryVariantForValue(product.variants, selected, group.code, val) : (exactVariant ?? findVariantForValue(product.variants, selected, group.code, val));
 														const inStock = matchedVariant ? isInStock(matchedVariant.stockLevel) : false;
-														// "Only in 2kg": named only when every variant carrying this value
-														// agrees on the other group's value (Banana -> always 2kg). If it
-														// comes in several (825g in 3 flavours) the dimmed pill says enough.
-														let otherCombo = "";
-														if (!exactVariant && matchedVariant) {
-															const carrying = product.variants.filter((v) => v.options.some((o) => o.group.code === group.code && o.name === val));
-															otherCombo = matchedVariant.options
-																.filter((o) => o.group.code !== group.code && selected[o.group.code] !== o.name)
-																.filter((o) => carrying.every((v) => v.options.some((x) => x.group.code === o.group.code && x.name === o.name)))
-																.map((o) => o.name)
-																.join(", ");
-														}
 														// Primary-group pills (e.g. Size) are the top-level choice: they never dim
 														// just because the current selection in another group doesn't come in that
 														// value (825g on a 2kg-only flavour looked disabled), and they keep a fixed
 														// order instead of jumping around. Clicking switches to the closest in-stock
-														// combination for that value.
-														if (isPrimaryGroup) otherCombo = "";
+														// combination for that value. Other groups' pills for values not offered with
+														// the current selection are simply dimmed (no "Only in ..." note); clicking one
+														// switches to the closest combination that has it.
 														const rank = isPrimaryGroup ? 0 : exactVariant && inStock ? 0 : !exactVariant && inStock ? 1 : 2;
-														return { val, matchedVariant, available: (isPrimaryGroup || !!exactVariant) && inStock, inStock, otherCombo, rank };
+														return { val, matchedVariant, available: (isPrimaryGroup || !!exactVariant) && inStock, inStock, rank };
 													})
 													.sort((a, b) => (isPrimaryGroup ? 0 : a.rank - b.rank || a.val.localeCompare(b.val, locale, { numeric: true, sensitivity: "base" })))
-													.map(({ val, matchedVariant, available, inStock, otherCombo }) => {
+													.map(({ val, matchedVariant, available, inStock }) => {
 														const isActive = selected[group.code] === val;
 														const variantHref = `/products/${matchedVariant?.customFields?.slug || product.slug}`;
 														// Tiny per-option thumbnail — only for products the merchandising team
@@ -1749,8 +1736,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 																<span className={thumbSrc ? "flex flex-col leading-tight" : "block"}>
 																	<span className="block">{val}</span>
 																	{available && showPrice && <span className={`block text-xs ${thumbSrc ? "" : "mt-0.5"} ${isActive ? "text-primary font-medium" : "text-gray-500"}`}>{matchedVariant ? formatCurrency(matchedVariant.price, matchedVariant.currencyCode, locale) : "-"}</span>}
-																	{otherCombo && <span className={`block text-xs ${thumbSrc ? "" : "mt-0.5"} text-gray-400`}>{t.onlyIn(otherCombo)}</span>}
-																</span>
+																	</span>
 																{!inStock && (
 																	<span className="absolute inset-0 rounded-full overflow-hidden pointer-events-none">
 																		<span className="absolute top-1/2 left-1/2 w-[140%] h-px bg-gray-300 -translate-x-1/2 -translate-y-1/2 rotate-[-24deg]" />
