@@ -43,6 +43,9 @@ export async function loader({ context, request }: Route.LoaderArgs) {
 		"/sitemap-brands-ar.xml",
 		"/sitemap-blog-en.xml",
 		"/sitemap-blog-ar.xml",
+		// Parent pages of multi-variant products (see app/lib/sitemapProductGroups.ts).
+		"/sitemap-product-groups-en.xml",
+		"/sitemap-product-groups-ar.xml",
 		...productPageNumbers.map((n) => `/sitemap-products-en.xml?page=${n}`),
 		...productPageNumbers.map((n) => `/sitemap-products-ar.xml?page=${n}`),
 	];

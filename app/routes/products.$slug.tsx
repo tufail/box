@@ -27,6 +27,7 @@ import { useNotification } from "~/context/NotificationContext";
 import { useWishlist, type WishlistItem } from "~/context/WishlistContext";
 import { SITE_NAME, SITE_URL } from "~/lib/seo";
 import { getLocaleFromPathname, localizePath, stripLocalePrefix, hreflangTags } from "~/lib/i18n";
+import { hasParentPage as productHasParentPage } from "~/lib/sitemapProductGroups";
 import { LEGACY_PRODUCT_SLUG_REDIRECTS, legacyPrefixCandidates } from "~/lib/legacyProductSlugs";
 import { buildCollectionPath } from "~/graphql/collection";
 import { formatPrice as formatCurrency } from "~/lib/currency";
@@ -594,38 +595,38 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 			throw new Response("Not Found", { status: 404 });
 		}
 
-		// One indexable page per VARIANT (Google's "multi-page" product-variant setup): every
-		// listing, card and internal link on the site points at a variant URL, so each variant
-		// URL is its own self-canonical page, tied to its siblings by the ProductGroup markup
-		// (shared productGroupID) rather than by a canonical.
-		// The bare product URL is not redirected and preselects nothing: it shows the product
-		// itself (product name, description, images, "from" price) and the shopper picks an
-		// option, which -- like listings and refreshes -- lands on that variant's own URL.
-		// The bare URL isn't linked anywhere; for search it defers to a representative variant
-		// (the first one) via canonical, so only variant URLs are indexed.
-		// A single-variant product has nothing to choose: its one variant is always the
-		// selection, on the bare URL too, so title, H1 and structured data are the same on
-		// both addresses (and right when the variant's slug equals the product's slug, which
-		// resolves here as a product, not a variant).
-		const onlyVariant = product.variants.length === 1 ? product.variants[0] : null;
+		// Hybrid multi-page variant setup (Google's "multi-page" product variants):
+		// - Variant URLs are self-canonical, indexable pages for specific purchase intent
+		//   (one flavour/size: its own image, price, stock, description). Listings link here.
+		// - The PARENT (bare product URL) of a multi-variant product is a self-canonical,
+		//   indexable page for broad product-family intent ("dymatize iso 100"): product-level
+		//   content, all options, nothing preselected. Every variant page links to it from its
+		//   breadcrumb, and it's listed in sitemap-product-groups-*.xml.
+		// - A single-variant product has no family page: its one variant is always the
+		//   selection, on the bare URL too, and the bare URL canonicalizes to the variant's URL
+		//   (same content). Also right when the variant's slug equals the product's slug,
+		//   which resolves here as a product, not a variant.
+		// "Nothing to choose" also covers a product whose variants carry no options at all (no
+		// option group, so no pills): its first variant is the page's data -- matching the
+		// component, which selects variants[0] when there are no option groups.
+		const hasNoOptions = product.variants.every((v) => v.options.length === 0);
+		const onlyVariant = product.variants.length === 1 || hasNoOptions ? (product.variants[0] ?? null) : null;
 		const isProductUrl = activeVariantId === null && !onlyVariant;
 		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
-		// Representative variant for the bare URL's canonical + structured data: the FIRST
-		// variant by position, deliberately not by stock. The bare page preselects nothing, so
-		// stock has no bearing on it, and a fixed target keeps the canonical from flipping
-		// whenever a variant sells out or is restocked. New variants are added after existing
-		// ones, so the original variant stays the target when a product gains a second one.
-		const schemaVariant = activeVariant ?? product.variants[0];
 		// True when the page is about one specific variant: on its own URL (the normal case),
 		// or a single-variant product on any of its URLs. Drives the variant title in the
 		// H1, meta title and last breadcrumb.
 		const isVariantUrl = !!activeVariant?.customFields?.slug || !!onlyVariant;
 		// pageSlug is the URL being viewed -- feeds this page's self-referencing links (reviews,
-		// "see customer reviews", rating filters, share link). The canonical is that same URL on
-		// a variant page, and the representative variant's URL on the bare product URL.
+		// "see customer reviews", rating filters, share link) and the canonical. Always
+		// self-referencing, except a single-variant product's bare URL, which points at its
+		// variant's URL.
 		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
-		const canonicalSlug = schemaVariant?.customFields?.slug || product.slug;
-		const canonicalUrl = `${url.origin}${localizePath(`/products/${canonicalSlug}`, locale)}`;
+		const canonicalUrl = `${url.origin}${localizePath(`/products/${pageSlug}`, locale)}`;
+		// Whether this product has its own parent page distinct from every variant page (multi-
+		// variant, every variant with its own slug different from the product slug) -- the
+		// variant breadcrumb links to it. Shared with the sitemap so both apply the same rule.
+		const hasParentPage = productHasParentPage(product);
 
 		// Real co-purchase recommendations ("customers who bought this also bought").
 		// Empty until orders with 2+ products have been paid (cold start for a young
@@ -677,7 +678,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
 		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, schemaVariantId: schemaVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1040,7 +1041,7 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, schemaVariantId, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
 	const t = PDP_COPY[locale];
 	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
 	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
@@ -1312,8 +1313,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			breadcrumbs.push({ label: crumb.name, href: buildCollectionPath(realCrumbs.slice(0, i + 1)) });
 		});
 	}
+	// A variant page of a product that has its own parent page links up to it (product name ->
+	// bare product URL) before naming itself -- the internal link that lets the parent rank
+	// for broad product-family searches.
+	if (hasParentPage && activeVariant) breadcrumbs.push({ label: product.name, href: `/products/${product.slug}` });
 	// On a per-variant page the H1 and Product schema use the variant's full title, so the
 	// last crumb (and BreadcrumbList schema) must too, or the page names itself two ways.
+	// The last crumb has no href; in BreadcrumbList it resolves to this page's canonical URL.
 	breadcrumbs.push({ label: (isVariantUrl && variantDisplayTitle(activeVariant)) || product.name });
 
 	// variantRankings (below, "Sales & Rankings") is a separate custom query that
@@ -1419,9 +1425,8 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const JSONLD_DESCRIPTION_MAX = 5000;
 	const capDescription = (text: string) => (text.length <= JSONLD_DESCRIPTION_MAX ? text : `${text.slice(0, JSONLD_DESCRIPTION_MAX).replace(/\s+\S*$/, "")}…`);
 	const productDescriptionText = product.customFields?.aiOverview?.trim() || product.customFields?.metaDescription?.trim() || plainText(product.description);
-	// The variant the structured data describes in full: the selected one, or on the bare
-	// product URL (nothing selected) the representative variant its canonical points at.
-	const schemaVariant = activeVariant ?? product.variants.find((v) => v.id === schemaVariantId) ?? null;
+	// The variant this page is about (null on the parent page, where nothing is selected).
+	const schemaVariant = activeVariant;
 	const variantDescriptionText = plainText(schemaVariant?.customFields?.additionalInfo);
 	const groupJsonLdDescription = capDescription(productDescriptionText || variantDescriptionText);
 	const variantJsonLdDescription = capDescription(isProductUrl ? productDescriptionText || variantDescriptionText : variantDescriptionText || productDescriptionText);
@@ -1443,7 +1448,8 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	// structured-data/product-variants), "multi-page" form: each variant has its own
 	// self-canonical URL, and EVERY variant page repeats the same ProductGroup
 	// (same productGroupID). The variant this page is about is described in full; every
-	// other variant is listed by `url` only, linking Google to the sibling pages.
+	// other variant is listed by `url` only, linking Google to the sibling pages. The
+	// parent page carries the same group with every variant in full.
 	// Per the docs, the ProductGroup itself has no `url` on a multi-page site.
 	// variesBy only lists values Google supports -- flavour has none, so it's carried
 	// in each variant's name instead.
@@ -1520,9 +1526,14 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				...(!isMultiPage && { url: canonicalUrl }),
 				productGroupID: product.id,
 				...(hasSizeOption && { variesBy: ["https://schema.org/size"] }),
-				hasVariant: isMultiPage
-					? product.variants.map((v) => (v.id === schemaVariant?.id ? variantJsonLd(v) : { "@type": "Product", url: variantUrl(v) }))
-					: product.variants.map(variantJsonLd),
+				// Variant page: this variant in full, siblings by url. Parent page (nothing
+				// selected; it offers every option) and single-page products: every variant in
+				// full, each with its own url, price and availability -- matching what the page
+				// offers rather than one variant the visitor can't see.
+				hasVariant:
+					isMultiPage && schemaVariant
+						? product.variants.map((v) => (v.id === schemaVariant.id ? variantJsonLd(v) : { "@type": "Product", url: variantUrl(v) }))
+						: product.variants.map(variantJsonLd),
 			};
 
 	// Breadcrumb trail as structured data too, for the same rich-result/AI-context

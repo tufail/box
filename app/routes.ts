@@ -62,6 +62,8 @@ export default [
 	route("sitemap-blog-ar.xml", "routes/sitemap-blog-ar.xml.ts"),
 	route("sitemap-products-en.xml", "routes/sitemap-products-en.xml.ts"),
 	route("sitemap-products-ar.xml", "routes/sitemap-products-ar.xml.ts"),
+	route("sitemap-product-groups-en.xml", "routes/sitemap-product-groups-en.xml.ts"),
+	route("sitemap-product-groups-ar.xml", "routes/sitemap-product-groups-ar.xml.ts"),
 	route("robots.txt", "routes/robots.txt.ts"),
 	route("llms.txt", "routes/llms.txt.ts"),
 	route("llms-full.txt", "routes/llms-full.txt.ts"),
