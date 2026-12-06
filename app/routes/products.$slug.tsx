@@ -248,6 +248,8 @@ function buildShareLinks(shareUrl: string, name: string) {
 	];
 }
 
+const isSizeGroup = (code: string) => /size/i.test(code);
+
 function getOptionGroups(variants: ProductDetailVariant[]) {
 	const map = new Map<string, { label: string; values: string[] }>();
 	for (const v of variants) {
@@ -258,10 +260,9 @@ function getOptionGroups(variants: ProductDetailVariant[]) {
 		}
 	}
 	// Size (Package Size) always first, then the other groups (e.g. Flavour) in their original order.
-	const isSize = (code: string) => /package-size|size/i.test(code);
 	return [...map.entries()]
 		.map(([code, { label, values }]) => ({ code, label, values }))
-		.sort((a, b) => Number(isSize(b.code)) - Number(isSize(a.code)));
+		.sort((a, b) => Number(isSizeGroup(b.code)) - Number(isSizeGroup(a.code)));
 }
 
 function findVariant(variants: ProductDetailVariant[], selected: Record<string, string>) {
@@ -289,6 +290,16 @@ function findVariantForValue(variants: ProductDetailVariant[], selected: Record<
 		}
 	}
 	return best;
+}
+
+// For the primary (first) option group: the variant a pill leads to, preferring one that can
+// actually be bought. The exact combination if it's in stock, otherwise the in-stock variant
+// sharing the most other selections, otherwise whatever findVariantForValue picks.
+function findPrimaryVariantForValue(variants: ProductDetailVariant[], selected: Record<string, string>, groupCode: string, value: string) {
+	const withValue = variants.filter((v) => v.options.some((o) => o.group.code === groupCode && o.name === value));
+	const shared = (v: ProductDetailVariant) => v.options.filter((o) => o.group.code !== groupCode && selected[o.group.code] === o.name).length;
+	const inStock = withValue.filter((v) => isInStock(v.stockLevel)).sort((a, b) => shared(b) - shared(a));
+	return inStock[0] ?? findVariantForValue(variants, selected, groupCode, value);
 }
 
 // The variant for `value` combined with the current selections in every other group,
@@ -563,13 +574,15 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 			throw new Response("Not Found", { status: 404 });
 		}
 
-		// A bare product URL ("/products/evl-100-isolate-protein-16lbs") renders exactly the same
-		// page as its first variant's own URL ("...-double-rich-chocolate", the one the sitemap
-		// lists), yet declared itself canonical -- two identical pages, so Search Console reported
-		// "Duplicate, Google chose different canonical than user" and kept the variant URL.
-		// A permanent redirect to that variant URL consolidates links/signals on the one
-		// indexable address instead of leaving a near-duplicate alias. The `!==` guard stops a
-		// loop for the (rare) product whose first variant slug is the product slug itself.
+		// One indexable page per VARIANT (Google's "multi-page" product-variant setup): every
+		// listing, card and internal link on the site points at a variant URL, so each variant
+		// URL is its own self-canonical page, tied to its siblings by the ProductGroup markup
+		// (shared productGroupID) rather than by a canonical.
+		// The bare product URL isn't linked anywhere and would duplicate a variant page, so it
+		// 301s to the product's FIRST variant (by position, deliberately not by stock: a
+		// permanent redirect whose target changed with stock levels would keep moving the
+		// URL Google has cached). The `!==` guard stops a loop for the (rare) product whose
+		// first variant slug is the product slug itself.
 		if (activeVariantId === null) {
 			const defaultVariantSlug = product.variants[0]?.customFields?.slug;
 			if (defaultVariantSlug && defaultVariantSlug !== slugParam) {
@@ -578,19 +591,14 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		}
 
 		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : product.variants[0];
-		// Self-referencing by design (iHerb-style): a URL that resolved via the
-		// variant-slug lookup canonicalizes to that same variant slug, and a URL that
-		// resolved via the bare product slug canonicalizes to that same product slug —
-		// never to some other variant's URL. Using `product.variants[0]`'s slug here
-		// for the bare-product case would make the page declare a *different* URL as
-		// canonical (whichever variant happens to be first in the array), turning this
-		// page into a non-canonical alias instead of its own indexable entry.
-		// pageSlug also feeds every other self-referencing link rendered on this page
-		// (reviews, "see customer reviews", rating filters) — those must stay on this
-		// same URL too, never fall back to the bare product URL (reviews themselves
-		// are still a shared, product-level pool — only the URL/page they're linked
-		// from stays variant-specific).
-		const pageSlug = activeVariantId && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
+		// True when this page is a specific variant's own URL (the normal case). False only
+		// for products whose variants have no slugs of their own, where the product URL is
+		// the one page for every variant.
+		const isVariantUrl = !!(activeVariantId && activeVariant?.customFields?.slug);
+		// Self-referencing canonical: a variant URL canonicalizes to itself, never to the
+		// product URL or another variant. pageSlug also feeds this page's other
+		// self-referencing links (reviews, "see customer reviews", rating filters).
+		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
 		const canonicalUrl = `${url.origin}${localizePath(`/products/${pageSlug}`, locale)}`;
 
 		// Real co-purchase recommendations ("customers who bought this also bought").
@@ -629,7 +637,9 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const initialQuestions: ProductQuestionItem[] = questionsResult.status === "fulfilled" ? (questionsResult.value.data.productQuestionsBySlug?.items ?? []) : [];
 		const initialQuestionsTotal: number = questionsResult.status === "fulfilled" ? (questionsResult.value.data.productQuestionsBySlug?.totalItems ?? 0) : 0;
 
-		const activeVariantName = variantDisplayTitle(activeVariant);
+		// A variant's own URL is titled after its variant (flavour + size), so each indexable
+		// variant page has a distinct title; a product with no per-variant URLs uses the product name.
+		const activeVariantName = isVariantUrl ? variantDisplayTitle(activeVariant) : null;
 
 		// Comparison table data is fetched client-side (ProductComparisonTable, via
 		// /api/product-comparison) — it's a supplementary section, not something
@@ -641,7 +651,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
 		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, canonicalUrl, pageSlug, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, canonicalUrl, pageSlug, isVariantUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1004,8 +1014,10 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, canonicalUrl, pageSlug, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, canonicalUrl, pageSlug, isVariantUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
 	const t = PDP_COPY[locale];
+	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
+	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
 
 	const optionGroups = getOptionGroups(product.variants);
 	const initialSelected = (() => {
@@ -1037,7 +1049,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	}, [showShare]);
 	const handleCopy = () => {
 		if (typeof navigator !== "undefined") {
-			navigator.clipboard.writeText(canonicalUrl).then(() => {
+			navigator.clipboard.writeText(shareUrl).then(() => {
 				setCopied(true);
 				setTimeout(() => setCopied(false), 2000);
 			});
@@ -1227,6 +1239,15 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	for (const a of product.assets) {
 		if (!allImages.includes(a.preview)) allImages.push(a.preview);
 	}
+	// The active variant's own images lead the gallery. When it has any, the product's
+	// main featured image (usually a different flavour/size shot) is left out so the
+	// gallery doesn't show a mismatched pack; it's only kept as the fallback for a
+	// variant with no images of its own. Other product-level images (e.g. nutrition
+	// facts, lifestyle shots) still follow the variant's.
+	const variantImages = [...(activeVariant?.featuredAsset ? [activeVariant.featuredAsset.preview] : []), ...(activeVariant?.assets?.map((a: { preview: string }) => a.preview) ?? [])];
+	const productFeaturedPreview = product.featuredAsset?.preview;
+	const galleryProductImages =
+		variantImages.length > 0 && productFeaturedPreview && !variantImages.includes(productFeaturedPreview) ? allImages.filter((src) => src !== productFeaturedPreview) : allImages;
 
 	// Brand/category from facetValues
 	const brandFacetValue = product.facetValues.find((f) => f.facet.code === "brands");
@@ -1253,7 +1274,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	}
 	// On a per-variant page the H1 and Product schema use the variant's full title, so the
 	// last crumb (and BreadcrumbList schema) must too, or the page names itself two ways.
-	breadcrumbs.push({ label: (activeVariant?.customFields?.slug && variantDisplayTitle(activeVariant)) || product.name });
+	breadcrumbs.push({ label: (isVariantUrl && activeVariant?.customFields?.slug && variantDisplayTitle(activeVariant)) || product.name });
 
 	// variantRankings (below, "Sales & Rankings") is a separate custom query that
 	// only returns a flat collectionSlug, not breadcrumbs — deep-link it via this
@@ -1335,23 +1356,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 		};
 	}
 
-	// The canonical URL only points at a single variant when that variant has its
-	// own slug (customFields.slug) — in that case this page describes ONE product
-	// (that variant), so the offer list should have exactly one entry, not every
-	// flavor/size. Products without per-variant slugs fall back to a shared
-	// product-level URL where multiple offers (one per variant) are the correct
-	// representation, since the page itself covers the whole variant set.
-	const isVariantPage = !!activeVariant?.customFields?.slug;
-	const activeVariantName = variantDisplayTitle(activeVariant);
-	const jsonLdName = isVariantPage && activeVariantName ? activeVariantName : product.name;
-	// Structured-data description. Every page on this site is a VARIANT page (one
-	// flavour/size), so the variant's own description (customFields.additionalInfo
-	// -- the same text the Description tab shows) is the most accurate text for
-	// it and comes first. Product-level fields are fallbacks for variants without
-	// their own text: the AI Overview (written for AI assistants), then the
-	// curated meta description, then the product description. (Previously only
-	// product-level fields were read, and two-thirds of pages sent an empty
-	// description to Google and AI tools.)
+	// H1 names the variant on a variant's own URL, the product otherwise.
+	const activeVariantName = isVariantUrl ? variantDisplayTitle(activeVariant) : null;
+	// Structured-data descriptions. The ProductGroup (shared by every variant page) gets the
+	// product-level text: the AI Overview (written for AI assistants), the curated meta
+	// description, then the product description. The variant described in full on this page
+	// gets its own description (customFields.additionalInfo -- what the Description tab
+	// shows), falling back to the product-level text.
 	const plainText = (html: string | null | undefined) =>
 		(html ?? "")
 			.replace(/<[^>]+>/g, " ")
@@ -1361,19 +1372,15 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			.replace(/&#39;|&apos;/g, "'")
 			.replace(/\s+/g, " ")
 			.trim();
-	const rawJsonLdDescription =
-		plainText(activeVariant?.customFields?.additionalInfo) ||
-		product.customFields?.aiOverview?.trim() ||
-		product.customFields?.metaDescription?.trim() ||
-		plainText(product.description);
 	// Full text: Google accepts product descriptions up to 5,000 characters and AI
 	// tools answer better with the whole thing. 5,000 is only a safety cap (cut on
 	// a word boundary) against a malformed, enormous description.
 	const JSONLD_DESCRIPTION_MAX = 5000;
-	const jsonLdDescription =
-		rawJsonLdDescription.length <= JSONLD_DESCRIPTION_MAX
-			? rawJsonLdDescription
-			: `${rawJsonLdDescription.slice(0, JSONLD_DESCRIPTION_MAX).replace(/\s+\S*$/, "")}…`;
+	const capDescription = (text: string) => (text.length <= JSONLD_DESCRIPTION_MAX ? text : `${text.slice(0, JSONLD_DESCRIPTION_MAX).replace(/\s+\S*$/, "")}…`);
+	const productDescriptionText = product.customFields?.aiOverview?.trim() || product.customFields?.metaDescription?.trim() || plainText(product.description);
+	const variantDescriptionText = plainText(activeVariant?.customFields?.additionalInfo);
+	const groupJsonLdDescription = capDescription(productDescriptionText || variantDescriptionText);
+	const variantJsonLdDescription = capDescription(variantDescriptionText || productDescriptionText);
 
 	// image is a required field for Product rich results — Search Console flagged
 	// products missing it entirely, which happened whenever featuredAsset wasn't
@@ -1388,15 +1395,42 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const jsonLdImageUrl = product.featuredAsset?.source || activeVariant?.featuredAsset?.source || product.assets[0]?.preview || null;
 	const jsonLdImage = jsonLdImageUrl ? resolveImage(jsonLdImageUrl, vendureBase) : null;
 
-	const productJsonLd = {
-		"@type": "Product",
-		name: jsonLdName,
-		description: jsonLdDescription,
-		url: canonicalUrl,
+	// Google's product-variant markup (developers.google.com/search/docs/appearance/
+	// structured-data/product-variants), "multi-page" form: each variant has its own
+	// self-canonical URL, and EVERY variant page repeats the same ProductGroup
+	// (same productGroupID). The variant this page is about is described in full; every
+	// other variant is listed by `url` only, linking Google to the sibling pages.
+	// Per the docs, the ProductGroup itself has no `url` on a multi-page site.
+	// variesBy only lists values Google supports -- flavour has none, so it's carried
+	// in each variant's name instead.
+	const variantUrl = (v: ProductDetailVariant) => (v.customFields?.slug ? `${siteOrigin}${localizePath(`/products/${v.customFields.slug}`, locale)}` : canonicalUrl);
+	const variantIdentity = (v: ProductDetailVariant) => ({
+		...(v.sku && { sku: v.sku, mpn: v.sku }),
+		...(v.customFields?.gtin12 && { gtin12: v.customFields.gtin12 }),
+		...(v.customFields?.sizeSpecifications && { size: v.customFields.sizeSpecifications }),
+		offers: offerFor(v),
+	});
+	const variantJsonLd = (v: ProductDetailVariant) => {
+		const imageUrl = v.featuredAsset?.source || product.featuredAsset?.source || null;
+		return {
+			"@type": "Product",
+			name: variantDisplayTitle(v) ?? product.name,
+			url: variantUrl(v),
+			...(v.id === activeVariant?.id && variantJsonLdDescription && { description: variantJsonLdDescription }),
+			...(imageUrl && { image: resolveImage(imageUrl, vendureBase) }),
+			...variantIdentity(v),
+		};
+	};
+	const hasSizeOption = product.variants.some((v) => v.options.some((o) => /size/i.test(o.group.code)));
+	// Multi-page when every variant has its own URL (the normal case on this site). A
+	// product whose variants have no slugs is single-page: all variants live on the
+	// product URL, so the group gets that url and every variant is described in full.
+	const isMultiPage = product.variants.every((v) => !!v.customFields?.slug);
+
+	// Fields shared by both shapes below: the product itself, its brand, rating and reviews.
+	const productLevelJsonLd = {
+		name: product.name,
 		...(jsonLdImage && { image: jsonLdImage }),
-		...(activeVariant?.sku && { sku: activeVariant.sku, mpn: activeVariant.sku }),
-		...(activeVariant?.customFields?.gtin12 && { gtin12: activeVariant.customFields.gtin12 }),
-		...(activeVariant?.customFields?.sizeSpecifications && { size: activeVariant.customFields.sizeSpecifications }),
 		...(brand && { brand: { "@type": "Brand", name: brand } }),
 		...(category && { category }),
 		...(ar && {
@@ -1418,10 +1452,34 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				datePublished: r.createdAt,
 			})),
 		}),
-		offers: isVariantPage && activeVariant ? offerFor(activeVariant) : product.variants.map(offerFor),
 	};
 
-	const jsonLd = { "@context": "https://schema.org", ...productJsonLd };
+	// A product with several variants is a ProductGroup; a single-variant product stays a
+	// plain Product carrying that variant's identifiers and offer (Google's guidance:
+	// ProductGroup is only for products that actually have variants).
+	const onlyVariant = product.variants.length === 1 ? product.variants[0] : null;
+	const jsonLd = onlyVariant
+		? {
+				"@context": "https://schema.org",
+				"@type": "Product",
+				...productLevelJsonLd,
+				name: variantDisplayTitle(onlyVariant) ?? product.name,
+				url: canonicalUrl,
+				...(variantJsonLdDescription && { description: variantJsonLdDescription }),
+				...variantIdentity(onlyVariant),
+			}
+		: {
+				"@context": "https://schema.org",
+				"@type": "ProductGroup",
+				...productLevelJsonLd,
+				...(groupJsonLdDescription && { description: groupJsonLdDescription }),
+				...(!isMultiPage && { url: canonicalUrl }),
+				productGroupID: product.id,
+				...(hasSizeOption && { variesBy: ["https://schema.org/size"] }),
+				hasVariant: isMultiPage
+					? product.variants.map((v) => (v.id === activeVariant?.id ? variantJsonLd(v) : { "@type": "Product", url: variantUrl(v) }))
+					: product.variants.map(variantJsonLd),
+			};
 
 	// Breadcrumb trail as structured data too, for the same rich-result/AI-context
 	// reasons as the Product schema above (siteOrigin computed above, alongside
@@ -1468,7 +1526,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 		vendureBase,
 	};
 	const wishlisted = isWishlisted(wishlistItem.variantId);
-	const shareLinks = buildShareLinks(canonicalUrl, product.name);
+	const shareLinks = buildShareLinks(shareUrl, product.name);
 
 	return (
 		<>
@@ -1486,7 +1544,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 				<div className="grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-8 items-start">
 					{/* Image column — 1/3 */}
 					<div className="lg:sticky lg:top-[116px] self-start min-w-0">
-						<Gallery images={allImages} variantImages={[...(activeVariant?.featuredAsset ? [activeVariant.featuredAsset.preview] : []), ...(activeVariant?.assets?.map((a: { preview: string }) => a.preview) ?? [])]} vendureBase={vendureBase} name={product.name} />
+						<Gallery images={galleryProductImages} variantImages={variantImages} vendureBase={vendureBase} name={product.name} />
 					</div>
 
 					{/* Detail column — 2/3 */}
@@ -1533,8 +1591,11 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 										</div>
 									)}
 								</div>
-								{optionGroups.map((group) => {
+								{optionGroups.map((group, groupIndex) => {
 									const showPrice = groupHasPriceVariation(product.variants, selected, group.code, group.values);
+									// With more than one option group, the first group (Size when there is one)
+									// is the top-level choice: its pills are always active and keep a fixed order.
+									const isPrimaryGroup = optionGroups.length > 1 && groupIndex === 0;
 									return (
 										<div key={group.code}>
 											<div className="text-sm text-gray-600 mb-2">
@@ -1549,7 +1610,8 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 													.map((val) => {
 														const exactVariant = findExactVariantForValue(product.variants, selected, group.code, val);
 														// Where a click leads: the exact combination, or the closest one carrying this value.
-														const matchedVariant = exactVariant ?? findVariantForValue(product.variants, selected, group.code, val);
+														// Primary-group pills lead to an in-stock variant whenever that value has one.
+														const matchedVariant = isPrimaryGroup ? findPrimaryVariantForValue(product.variants, selected, group.code, val) : (exactVariant ?? findVariantForValue(product.variants, selected, group.code, val));
 														const inStock = matchedVariant ? isInStock(matchedVariant.stockLevel) : false;
 														// "Only in 2kg": named only when every variant carrying this value
 														// agrees on the other group's value (Banana -> always 2kg). If it
@@ -1563,10 +1625,16 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 																.map((o) => o.name)
 																.join(", ");
 														}
-														const rank = exactVariant && inStock ? 0 : !exactVariant && inStock ? 1 : 2;
-														return { val, matchedVariant, available: !!exactVariant && inStock, inStock, otherCombo, rank };
+														// Primary-group pills (e.g. Size) are the top-level choice: they never dim
+														// just because the current selection in another group doesn't come in that
+														// value (825g on a 2kg-only flavour looked disabled), and they keep a fixed
+														// order instead of jumping around. Clicking switches to the closest in-stock
+														// combination for that value.
+														if (isPrimaryGroup) otherCombo = "";
+														const rank = isPrimaryGroup ? 0 : exactVariant && inStock ? 0 : !exactVariant && inStock ? 1 : 2;
+														return { val, matchedVariant, available: (isPrimaryGroup || !!exactVariant) && inStock, inStock, otherCombo, rank };
 													})
-													.sort((a, b) => a.rank - b.rank || a.val.localeCompare(b.val, locale, { numeric: true, sensitivity: "base" }))
+													.sort((a, b) => (isPrimaryGroup ? 0 : a.rank - b.rank || a.val.localeCompare(b.val, locale, { numeric: true, sensitivity: "base" })))
 													.map(({ val, matchedVariant, available, inStock, otherCombo }) => {
 														const isActive = selected[group.code] === val;
 														const variantHref = `/products/${matchedVariant?.customFields?.slug || product.slug}`;
@@ -1614,8 +1682,8 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 								<div className="hidden md:block">
 									<ProductHighlights highlights={activeVariant?.highlights ?? []} />
 								</div>
-								{/* Product-level additional info */}
-								{additionalInfo && <div className="prose prose-sm max-w-none text-gray-600 border-t border-gray-100 pt-4" dangerouslySetInnerHTML={{ __html: additionalInfo }} />}
+								{/* Product-level additional info -- hidden when the active variant has its own description */}
+								{additionalInfo && !activeVariant?.customFields?.additionalInfo?.trim() && <div className="prose prose-sm max-w-none text-gray-600 border-t border-gray-100 pt-4" dangerouslySetInnerHTML={{ __html: additionalInfo }} />}
 								{/* ── Sales & Rankings ── */}
 								{variantRankings.length > 0 && (
 									<div className="mt-2">
@@ -1836,11 +1904,14 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 					const nutritionInfo = activeVariant?.customFields?.keyInfo ?? "";
 					const variantInfo = activeVariant?.customFields?.additionalInfo ?? "";
 					const disclaimer = product.customFields?.disclaimer ?? "";
-					if (!product.description && !nutritionInfo && !disclaimer) return null;
+					// The variant's own description replaces the product's (never both); the product
+					// description is only a fallback for variants that have none of their own.
+					const descriptionHtml = variantInfo.trim() ? variantInfo : (product.description ?? "");
+					if (!descriptionHtml && !nutritionInfo && !disclaimer) return null;
 					return (
 						<div data-pdp-info-grid className="mt-4 md:mt-12 grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-10 items-start">
 							<div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-								<ProductInfoTabs description={variantInfo ? `${variantInfo}${product.description ? ` ${product.description}` : ""}` : (product.description ?? "")} warnings={disclaimer} productId={product.id} productSlug={product.slug} productVariantId={activeVariant?.id ?? null} initialQuestions={initialQuestions} initialQuestionsTotal={initialQuestionsTotal} />
+								<ProductInfoTabs description={descriptionHtml} warnings={disclaimer} productId={product.id} productSlug={product.slug} productVariantId={activeVariant?.id ?? null} initialQuestions={initialQuestions} initialQuestionsTotal={initialQuestionsTotal} />
 							</div>
 
 							{/* Nutrition Facts */}
