@@ -264,15 +264,13 @@ function ScrollRow({ children }: { children: React.ReactNode }) {
 		</div>
 	);
 }
-// `scroll` lays each group out as ONE horizontally swipeable row of cards instead of the
+// `scroll` lays the highlights out as ONE horizontally swipeable row of cards instead of the
 // wrapped grid -- used on the mobile product page, where the full grid is tall and used to sit
 // hidden in a closed accordion. The row snaps card by card and lets a sliver of the next card
 // peek in, which is the cue that it scrolls sideways.
 export default function ProductHighlights({ highlights, title, scroll = false }: { highlights: ProductHighlightValue[]; title?: string; scroll?: boolean }) {
 	if (!highlights || highlights.length === 0) return null;
 
-	// The API pre-sorts by group then type sortOrder, so same-group items are
-	// always contiguous — just chunk consecutive runs, no re-sorting needed.
 	// Some variants carry the same highlight twice (e.g. two "Total Servings"
 	// entries) -- keep only the first (top-most) one per label.
 	const seen = new Set<string>();
@@ -283,35 +281,21 @@ export default function ProductHighlights({ highlights, title, scroll = false }:
 		return true;
 	});
 
-	const groups: { label: string | null; items: ProductHighlightValue[] }[] = [];
-	for (const highlight of unique) {
-		const label = highlight.highlightType.group?.label ?? null;
-		const last = groups[groups.length - 1];
-		if (last && last.label === label) last.items.push(highlight);
-		else groups.push({ label, items: [highlight] });
-	}
-
-	const body = (
-		<div className="flex flex-col gap-3">
-			{groups.map((group, i) => (
-				<div key={i} className="flex flex-col gap-1.5">
-					{group.label && groups.length > 1 && <p className="text-xs font-semibold text-gray-500">{group.label}</p>}
-					{scroll ? (
-						<ScrollRow>
-							{group.items.map((highlight, j) => (
-								<div key={j} className="snap-start shrink-0 min-w-[10.5rem] max-w-[14rem] rounded-xl border border-gray-100 bg-gray-50">
-									<HighlightCard highlight={highlight} />
-								</div>
-							))}
-						</ScrollRow>
-					) : (
-						<div className="grid grid-cols-2 sm:grid-cols-3 rounded-xl overflow-hidden">
-							{group.items.map((highlight, j) => (
-								<HighlightCard key={j} highlight={highlight} />
-							))}
-						</div>
-					)}
+	// All highlights render as one flat list -- a product can pull highlights
+	// from several groups (Creatine, Minerals, Herbs...), but the group headings
+	// just fragmented the list into short rows, so they're not shown.
+	const body = scroll ? (
+		<ScrollRow>
+			{unique.map((highlight, j) => (
+				<div key={j} className="snap-start shrink-0 min-w-[10.5rem] max-w-[14rem] rounded-xl border border-gray-100 bg-gray-50">
+					<HighlightCard highlight={highlight} />
 				</div>
+			))}
+		</ScrollRow>
+	) : (
+		<div className="grid grid-cols-2 sm:grid-cols-3 rounded-xl overflow-hidden">
+			{unique.map((highlight, j) => (
+				<HighlightCard key={j} highlight={highlight} />
 			))}
 		</div>
 	);
