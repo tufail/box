@@ -256,7 +256,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 								window.gtag = function(){dataLayer.push(arguments);};
 								gtag('js', new Date());
 								gtag('config', 'G-T5GQGKSJM2');
-								gtag('config', 'AW-1018264058');
+								gtag('config', 'AW-18541647227');
 							}
 						`,
 					}}

@@ -4,7 +4,9 @@ declare global {
 	}
 }
 
-const ADS_PURCHASE_SEND_TO = "AW-1018264058/-ozSCPDUlLYdEPrzxeUD";
+// "Purchase (2)" conversion action, shared by sales@nutribox.qa (2026-12-11). The
+// account's `config` call lives in root.tsx's Google tag snippet.
+const ADS_PURCHASE_SEND_TO = "AW-18541647227/49P8CPLzuskdEPuqrIlF";
 
 /**
  * Fires the Google Ads purchase conversion for a confirmed order.
