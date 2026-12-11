@@ -39,6 +39,17 @@ const SITEMAP_GROUP_PRODUCTS_QUERY = `
 	}
 `;
 
+// Parent pages went live as their own indexable pages (previously they redirected to a
+// variant) on 2026-12-06, with the last PDP template change on 2026-12-07. The product's own
+// updatedAt only tracks catalogue edits, so on its own it reported months-old dates and gave
+// Google no reason to recrawl URLs it still had recorded as redirects. lastmod is never
+// earlier than this date. Raise it whenever the parent page template changes substantially.
+const PARENT_PAGE_TEMPLATE_UPDATED = "2026-12-07T00:00:00.000Z";
+
+function parentPageLastmod(updatedAt: string | null): string {
+	return updatedAt && updatedAt > PARENT_PAGE_TEMPLATE_UPDATED ? updatedAt : PARENT_PAGE_TEMPLATE_UPDATED;
+}
+
 // Smaller than the 100-item cap: each product also carries its variants.
 const PAGE_SIZE = 50;
 // Safety bound on the loop (PAGE_SIZE * MAX_PAGES products).
@@ -72,7 +83,7 @@ export async function loadProductGroupsSitemap(env: VendureEnv, request: Request
 	}
 
 	const entries = products.filter(hasParentPage).map((p) =>
-		urlEntryLocale(SITE_URL, `/products/${p.slug}`, locale, p.updatedAt, p.featuredAsset?.preview ? [{ src: vendureImageUrl(p.featuredAsset.preview, vendureBase, { preset: "xlarge", format: "jpg" }), title: p.name }] : []),
+		urlEntryLocale(SITE_URL, `/products/${p.slug}`, locale, parentPageLastmod(p.updatedAt), p.featuredAsset?.preview ? [{ src: vendureImageUrl(p.featuredAsset.preview, vendureBase, { preset: "xlarge", format: "jpg" }), title: p.name }] : []),
 	);
 
 	return xmlResponse(urlset(entries));
