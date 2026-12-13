@@ -35,6 +35,7 @@ import { buildCollectionPath } from "~/graphql/collection";
 import { formatPrice as formatCurrency } from "~/lib/currency";
 import { parseServings } from "~/lib/shopCopy";
 import DeliveryEstimate from "~/components/DeliveryEstimate";
+import RegisteredBusinessBadge from "~/components/RegisteredBusinessBadge";
 import type { BannerItem } from "~/graphql/banner";
 
 const WHATSAPP_NUMBER = "+97470157900"; // replace with business WhatsApp number (country code + number, no +)
@@ -2040,6 +2041,9 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 											</svg>
 											{t.orderByWhatsapp}
 										</a>
+
+										{/* Last item under the buy buttons: quiet business-registration line */}
+										<RegisteredBusinessBadge locale={locale} variant="compact" className="justify-center" />
 
 										{isExpressDelivery && (
 											<span className="absolute top-0 start-4 -translate-y-1/2 z-10 bg-yellow-400 text-black text-[9px] font-extrabold italic lowercase tracking-wide ps-2.5 pe-4 py-0.5 rounded-s-sm" style={{ clipPath: "polygon(0 0, 100% 0, 85% 100%, 0 100%)" }}>

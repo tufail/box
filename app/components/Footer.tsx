@@ -4,6 +4,7 @@ import { Headphones, RotateCcw, Truck, ShieldCheck, MapPin, Phone, Mail, ArrowUp
 import type { PageSection } from "~/graphql/pages";
 import { useLocation, useFetcher, Link as RouterLink } from "react-router";
 import { getLocaleFromPathname, toggleLocalePath } from "~/lib/i18n";
+import RegisteredBusinessBadge from "~/components/RegisteredBusinessBadge";
 
 // ── SVG icons ─────────────────────────────────────────────────────────────────
 
@@ -371,6 +372,7 @@ export default function Footer({ pageSections, hideNewsletter = false }: FooterP
 											sales@nutribox.qa
 										</a>
 									</div>
+									<RegisteredBusinessBadge locale={locale} />
 								</div>
 							</address>
 						</div>

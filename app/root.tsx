@@ -13,6 +13,7 @@ import { GET_MEGA_MENU, type MegaMenuData } from "./graphql/megamenu";
 import { SessionProvider, useSession } from "./context/SessionContext";
 import { GET_PAGE_SECTIONS, type PageSectionsData, type PageSection } from "./graphql/pages";
 import { SITE_NAME, SITE_URL } from "./lib/seo";
+import { BUSINESS_CR_NUMBER } from "./lib/business";
 import { getLocaleFromPathname, stripLocalePrefix } from "./lib/i18n";
 
 // Rendered on every page — establishes NutriBox as a single consistent entity for
@@ -57,6 +58,10 @@ const ORGANIZATION_JSON_LD = {
 	// listed address (Doha). Orders ship nationwide, so this states that plainly
 	// rather than letting it default to Doha-only.
 	areaServed: "QA",
+	// Qatar Commercial Registration number, only once it's filled in (~/lib/business).
+	...(BUSINESS_CR_NUMBER
+		? { identifier: { "@type": "PropertyValue", propertyID: "Qatar Commercial Registration (CR)", value: BUSINESS_CR_NUMBER } }
+		: {}),
 	// Top-level telephone is what Google reads for a LocalBusiness (contactPoint
 	// alone isn't enough); hasMap points at the store's Google Maps listing (same
 	// cid as the Contact page's embedded map).
