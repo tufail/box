@@ -578,7 +578,7 @@ function TermsHint({ t }: { t: (typeof CHECKOUT_COPY)[keyof typeof CHECKOUT_COPY
 				{t.termsAndConditions}
 			</Link>{" "}
 			{t.and}{" "}
-			<Link to="/privacy-policy" className="underline hover:text-gray-600 transition-colors">
+			<Link to="/pages/privacy-policy" className="underline hover:text-gray-600 transition-colors">
 				{t.privacyPolicy}
 			</Link>
 			.

@@ -410,7 +410,7 @@ function AuthModal({ onClose }: { onClose: () => void }) {
 											</label>
 											<p className="text-xs text-gray-400 mt-1.5 ms-7">
 												{t.subscribeAgreement}{" "}
-												<Link to="/privacy-policy" className="underline hover:text-gray-600 transition-colors">
+												<Link to="/pages/privacy-policy" className="underline hover:text-gray-600 transition-colors">
 													{t.privacyPolicy}
 												</Link>
 												{t.unsubscribeNote}
@@ -427,7 +427,7 @@ function AuthModal({ onClose }: { onClose: () => void }) {
 												{t.termsAndConditions}
 											</Link>{" "}
 											{t.and}{" "}
-											<Link to="/privacy-policy" className="underline hover:text-gray-600 transition-colors">
+											<Link to="/pages/privacy-policy" className="underline hover:text-gray-600 transition-colors">
 												{t.privacyPolicy}
 											</Link>
 											.

@@ -272,7 +272,7 @@ export default function RegisterPage({ loaderData }: Route.ComponentProps) {
               <p className="text-xs text-gray-400 mt-1.5 ms-7">
                 {t.subscribeAgreement}{" "}
                 <Link
-                  to="/privacy-policy"
+                  to="/pages/privacy-policy"
                   className="underline hover:text-gray-600 transition-colors"
                 >
                   {t.privacyPolicy}
@@ -288,7 +288,7 @@ export default function RegisterPage({ loaderData }: Route.ComponentProps) {
                 {t.termsAndConditions}
               </Link>{" "}
               {t.and}{" "}
-              <Link to="/privacy-policy" className="underline hover:text-gray-600 transition-colors">
+              <Link to="/pages/privacy-policy" className="underline hover:text-gray-600 transition-colors">
                 {t.privacyPolicy}
               </Link>
               .

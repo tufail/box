@@ -42,6 +42,32 @@ function isFullPageCacheable(request: Request, url: URL): boolean {
   );
 }
 
+// Baseline security headers for every Worker-rendered response (pages and APIs; static files
+// are served by the assets binding and never reach this code). Deliberately no strict
+// Content-Security-Policy: Google Ads/Analytics, Google sign-in, payment and map scripts load
+// from many origins and a CSP would need a careful allow-list. Permissions-Policy keeps
+// geolocation for this origin (DeliveryEstimate, MapPinPicker use it) and leaves alone the
+// features the embedded product videos ask for. HSTS has no includeSubDomains/preload so it
+// can never lock out a subdomain that isn't HTTPS-only.
+const SECURITY_HEADERS: Record<string, string> = {
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), usb=()",
+};
+
+// Responses from cache.match() and Response.redirect() have immutable headers, so copy into a
+// new Response rather than mutating in place.
+function withSecurityHeaders(response: Response, extra?: Record<string, string>): Response {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value);
+  }
+  if (extra) for (const [name, value] of Object.entries(extra)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -94,7 +120,7 @@ export default {
 
     if (cacheable) {
       const cached = await cache.match(cacheKey);
-      if (cached) return cached;
+      if (cached) return withSecurityHeaders(cached);
     }
 
     const response = await requestHandler(request, {
@@ -118,11 +144,9 @@ export default {
     // up) should never be indexed or surfaced by search engines — this catches every
     // route uniformly, on top of the belt-and-suspenders robots.txt Disallow below.
     if (url.hostname.endsWith(".workers.dev")) {
-      const headers = new Headers(response.headers);
-      headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      return withSecurityHeaders(response, { "X-Robots-Tag": "noindex, nofollow, noarchive" });
     }
 
-    return response;
+    return withSecurityHeaders(response);
   },
 } satisfies ExportedHandler<Env>;

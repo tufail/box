@@ -248,7 +248,7 @@ export default function Footer({ pageSections, hideNewsletter = false }: FooterP
 								{newsletterFetcher.data?.error && <p className="text-xs text-red-300 mt-2 ps-4">{newsletterFetcher.data.error}</p>}
 								<p className="text-[11px] text-white/45 mt-1.5 ps-4">
 									{t.unsubscribeNote}{" "}
-									<Link to="/privacy-policy" className="underline underline-offset-2 hover:text-white">
+									<Link to="/pages/privacy-policy" className="underline underline-offset-2 hover:text-white">
 										{t.here}
 									</Link>
 								</p>
