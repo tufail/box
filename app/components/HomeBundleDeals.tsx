@@ -4,11 +4,14 @@ import Link from "~/components/LocaleLink";
 import VendureImage from "~/components/VendureImage";
 import { formatBundleSavings, type ActiveBundleOffer } from "~/graphql/bundle";
 import { getLocaleFromPathname } from "~/lib/i18n";
+import { useInView } from "~/hooks/useInView";
 
-// Client-fetched (not in the home loader's SSR payload), same fetch-after-mount
-// pattern as HomeTrending. Lists only bundles marked "Featured" in the admin,
-// and only renders when MORE than 1 is featured: a single bundle isn't worth a
-// home-page row; the /bundles page (linked from the main menu) covers it.
+// Client-fetched (not in the home loader's SSR payload) and lazy, same pattern as
+// HomeTrending: a skeleton holds the spot and the fetch starts only when it scrolls
+// near the viewport. Lists only bundles marked "Featured" in the admin, and only
+// renders when MORE than 1 is featured: a single bundle isn't worth a home-page
+// row; the /bundles page (linked from the main menu) covers it. In that case the
+// skeleton collapses; it sits near the bottom of the page, so that's below the fold.
 const MIN_BUNDLES = 2;
 
 const COPY = {
@@ -19,8 +22,10 @@ const COPY = {
 export default function HomeBundleDeals({ vendureBase }: { vendureBase: string }) {
 	const locale = getLocaleFromPathname(useLocation().pathname);
 	const [bundles, setBundles] = useState<ActiveBundleOffer[] | null>(null);
+	const { ref, inView } = useInView<HTMLElement>();
 
 	useEffect(() => {
+		if (!inView) return;
 		let cancelled = false;
 		fetch(`/api/bundle?active=1&lang=${locale}`)
 			.then((r): Promise<{ activeBundleOffers: ActiveBundleOffer[] } | null> => (r.ok ? r.json() : Promise.resolve(null)))
@@ -33,11 +38,27 @@ export default function HomeBundleDeals({ vendureBase }: { vendureBase: string }
 		return () => {
 			cancelled = true;
 		};
-	}, [locale]);
+	}, [locale, inView]);
 
-	// Nothing while loading either: the section may not qualify, and a shimmer
-	// that then vanishes would shift the page.
-	if (!bundles || bundles.length < MIN_BUNDLES) return null;
+	if (!bundles) {
+		return (
+			<section ref={ref} aria-hidden="true" className="py-2 md:py-4 container mx-auto px-4">
+				<div className="h-7 w-40 bg-black/10 rounded mb-4 md:mb-5 animate-pulse" />
+				<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+					{[...Array(4)].map((_, i) => (
+						<div key={i} className={`rounded-2xl border border-gray-100 overflow-hidden ${i > 0 ? "hidden sm:block" : ""} ${i > 1 ? "sm:hidden lg:block" : ""}`}>
+							<div className="aspect-square w-full bg-black/10 animate-pulse" />
+							<div className="p-4 space-y-2">
+								<div className="h-4 w-3/4 bg-black/10 rounded animate-pulse" />
+								<div className="h-3 w-1/2 bg-black/10 rounded animate-pulse" />
+							</div>
+						</div>
+					))}
+				</div>
+			</section>
+		);
+	}
+	if (bundles.length < MIN_BUNDLES) return null;
 	const t = COPY[locale];
 
 	return (

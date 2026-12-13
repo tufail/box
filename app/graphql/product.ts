@@ -549,6 +549,71 @@ export const SEARCH_TOP_SELLING = `
   }
 `;
 
+// ─── Home best-sellers (lean search query) ───────────────────────────────────
+// Only what a home best-seller card shows — image, title, price, link, add-to-cart
+// — plus the product salesCount used to rank. Fetched as ~100 variant rows (see
+// home.tsx), so no description or other unused fields.
+export const SEARCH_HOME_BEST_SELLERS = `
+  query HomeBestSellers($input: SearchInput!) {
+    search(input: $input) {
+      items {
+        productId
+        productVariantId
+        productName
+        productVariantName
+        slug
+        inStock
+        productAsset { preview }
+        productVariantAsset { preview }
+        price {
+          __typename
+          ... on PriceRange { min max }
+          ... on SinglePrice { value }
+        }
+        customProductVariantMappings { discount slug }
+        customProductMappings { salesCount }
+      }
+    }
+  }
+`;
+
+export interface HomeBestSellerItem {
+  productId: string;
+  productVariantId: string;
+  productName: string;
+  productVariantName: string | null;
+  slug: string;
+  inStock: boolean;
+  productAsset: { preview: string } | null;
+  productVariantAsset: { preview: string } | null;
+  price: SearchResultPrice;
+  customProductVariantMappings: { discount: number; slug: string | null } | null;
+  customProductMappings: { salesCount: number } | null;
+}
+
+export interface HomeBestSellersData {
+  search: { items: HomeBestSellerItem[] };
+}
+
+// Adapts the lean row into the SearchProductItem shape ProductCard renders;
+// everything not fetched is left empty, so its badge simply doesn't show.
+export function homeBestSellerToSearchItem(i: HomeBestSellerItem): SearchProductItem {
+  return {
+    productId: i.productId,
+    productVariantId: i.productVariantId,
+    productName: i.productName,
+    productVariantName: i.productVariantName ?? undefined,
+    slug: i.slug,
+    description: "",
+    inStock: i.inStock,
+    productAsset: i.productAsset ? { id: i.productId, preview: i.productAsset.preview } : null,
+    productVariantAsset: i.productVariantAsset ? { id: i.productVariantId, preview: i.productVariantAsset.preview } : null,
+    price: i.price,
+    customProductVariantMappings: { isOnSale: (i.customProductVariantMappings?.discount ?? 0) > 0, stockQty: 0, discount: i.customProductVariantMappings?.discount ?? 0, rrp: null, slug: i.customProductVariantMappings?.slug ?? null },
+    customProductMappings: { variantCount: 0, salesCount: i.customProductMappings?.salesCount ?? 0, avgRating: null, reviewCount: null, isBundle: null, soldCount30d: null, bestSellerRank: null, bestSellerCollection: null, bestSellerCollectionSlug: null },
+  };
+}
+
 // ─── Top sellers (dedicated endpoint — no ad-hoc ES query) ───────────────────
 
 export interface TopSellerResult {
@@ -638,6 +703,30 @@ export const GET_PRODUCT_VARIANT_ASSETS = `
   }
 `;
 
+// Lean variants of GET_PRODUCT_VARIANT_ASSETS for callers that need just one
+// thing per variant: its photo (trending cards) or its price (bundle savings).
+export interface VariantPreviewsData {
+  products: { items: { id: string; variants: { id: string; featuredAsset: { preview: string } | null }[] }[] };
+}
+export const GET_VARIANT_PREVIEWS = `
+  query GetVariantPreviews($ids: [String!]) {
+    products(options: { filter: { id: { in: $ids } } }) {
+      items { id variants { id featuredAsset { preview } } }
+    }
+  }
+`;
+
+export interface VariantPricesData {
+  products: { items: { id: string; variants: { id: string; priceWithTax: number; customFields: { slug: string | null } | null }[] }[] };
+}
+export const GET_VARIANT_PRICES = `
+  query GetVariantPrices($ids: [String!]) {
+    products(options: { filter: { id: { in: $ids } } }) {
+      items { id variants { id priceWithTax customFields { slug } } }
+    }
+  }
+`;
+
 // Adapts the dedicated topSellers endpoint into the search-index item shape
 // ProductCard/HomeTopSelling render, same rationale as relatedProductToSearchItem.
 // variantAssetPreview comes from the GET_PRODUCT_VARIANT_ASSETS backfill above.
@@ -680,8 +769,6 @@ export interface TrendingProductResult {
   variantSlug: string | null;
   productAsset: { id: string; preview: string } | null;
   priceWithTax: { min: number; max: number };
-  currencyCode: string;
-  viewCount: number;
   inStock: boolean;
   stockQty: number;
 }
@@ -707,8 +794,6 @@ export const TRENDING_PRODUCTS_QUERY = `
       variantSlug
       productAsset { id preview }
       priceWithTax { min max }
-      currencyCode
-      viewCount
       inStock
       stockQty
     }

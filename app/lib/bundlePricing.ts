@@ -1,5 +1,5 @@
-import { graphqlRequest, type VendureEnv } from "workers/graphqlClient";
-import { GET_PRODUCT_VARIANT_ASSETS, type ProductVariantAssetsData, type ProductVariantAssetsVariables } from "~/graphql/product";
+import { graphqlRequest, edgeCached, type VendureEnv } from "workers/graphqlClient";
+import { GET_VARIANT_PRICES, type VariantPricesData } from "~/graphql/product";
 import type { ActiveBundleOffer } from "~/graphql/bundle";
 
 /**
@@ -19,7 +19,8 @@ export async function withTriggerPrices(
 	if (!ids.length) return bundles;
 
 	try {
-		const { data } = await graphqlRequest<ProductVariantAssetsData, ProductVariantAssetsVariables>(env, GET_PRODUCT_VARIANT_ASSETS, { ids }, { request });
+		// Only price + slug per variant (all this needs); public catalogue data, edge-cached 5 min.
+		const { data } = await graphqlRequest<VariantPricesData, { ids: string[] }>(env, GET_VARIANT_PRICES, { ids }, edgeCached(request, 300));
 		const byId = new Map(data.products.items.map((p) => [p.id, p.variants]));
 		return bundles.map((b) => {
 			const trigger = b.triggerProduct;

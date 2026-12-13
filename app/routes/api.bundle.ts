@@ -1,5 +1,5 @@
 import type { Route } from "./+types/api.bundle";
-import { graphqlRequest } from "workers/graphqlClient";
+import { graphqlRequest, edgeCached } from "workers/graphqlClient";
 import {
   PRODUCT_BUNDLE_OFFERS_QUERY,
   ACTIVE_BUNDLE_OFFERS_QUERY,
@@ -41,7 +41,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         ACTIVE_BUNDLE_OFFERS_QUERY,
         // Featured only (admin toggle), and like the /bundles page, free-gift promos belong on their own product page.
         { options: { take: 8, excludeDiscountTypes: ["FREE_PRODUCT"], featuredOnly: true } },
-        { request, locale }
+        { ...edgeCached(request, 300), locale }
       );
       const bundles = await withTriggerPrices(env, data.activeBundleOffers.items ?? [], request);
       return Response.json({ activeBundleOffers: bundles });

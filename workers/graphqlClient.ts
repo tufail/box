@@ -84,16 +84,29 @@ export async function graphqlRequest<
     body: JSON.stringify({ query: bodyQuery, variables }),
   };
 
-  if (options?.cf) {
-    // Cloudflare's edge cache keys fetch() subrequests by URL alone, ignoring the
-    // POST body — but every GraphQL query on a given locale hits this same `api`
-    // URL. Without a distinct cacheKey per operation+variables, unrelated queries
-    // (e.g. the mega menu and page-sections calls in root.tsx, both cacheEverything
-    // on every page load) collide in the shared cache: whichever response lands
-    // first gets served back for the other until the TTL expires.
+  // Cloudflare's fetch() cache (cf.cacheTtl / cacheEverything) never caches POST
+  // requests — and every GraphQL call here is a POST — so those options alone were
+  // a silent no-op: every "cached" loader still hit the backend on every request.
+  // Cache explicitly with the Workers Cache API instead, under a synthetic GET key
+  // per endpoint + locale + operation + variables + channel (so unrelated queries
+  // never collide).
+  const ttl = typeof options?.cf?.cacheTtl === "number" ? options.cf.cacheTtl : 0;
+  const isMutation = /^\s*mutation\b/.test(bodyQuery);
+  const edgeCache = ttl > 0 && !isMutation ? getEdgeCache() : null;
+  let cacheKey: Request | null = null;
+  if (edgeCache) {
     const operationName = bodyQuery.match(/(?:query|mutation)\s+(\w+)/)?.[1] ?? "anonymous";
-    const cacheKey = `${api}${api.includes("?") ? "&" : "?"}__op=${operationName}&__vars=${encodeURIComponent(JSON.stringify(variables ?? {}))}`;
-    fetchOptions.cf = { cacheKey, ...options.cf };
+    const keyUrl = `${api}${api.includes("?") ? "&" : "?"}__op=${operationName}&__ch=${encodeURIComponent(headers[CHANNEL_HEADER])}&__vars=${encodeURIComponent(JSON.stringify(variables ?? {}))}`;
+    cacheKey = new Request(keyUrl, { method: "GET" });
+    try {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) {
+        const json = (await hit.json()) as { data?: TData };
+        return { data: json.data as TData };
+      }
+    } catch {
+      // Cache read failure — fall through to the backend.
+    }
   }
 
   const res = await fetch(api, fetchOptions);
@@ -103,10 +116,31 @@ export async function graphqlRequest<
     throw new Error(JSON.stringify(json.errors ?? { status: res.status, statusText: res.statusText }));
   }
 
+  if (edgeCache && cacheKey) {
+    // Only clean, successful, session-free responses are stored (no errors thrown
+    // above; a response that sets an auth token is per-visitor and never cached).
+    // Awaited (a few ms): an un-awaited put can be dropped once the response is sent.
+    if (!res.headers.get(AUTH_HEADER)) {
+      await edgeCache
+        .put(cacheKey, new Response(JSON.stringify({ data: json.data }), { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` } }))
+        .catch(() => {});
+    }
+  }
+
   return {
     data: json.data as TData,
     token: res.headers.get(AUTH_HEADER) ?? undefined,
   };
+}
+
+function getEdgeCache(): Cache | null {
+  // `caches.default` exists in the Workers runtime only (not in Node / vite dev
+  // SSR), and the generated Workers types don't declare it on CacheStorage.
+  try {
+    return typeof caches !== "undefined" ? ((caches as CacheStorage & { default?: Cache }).default ?? null) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Request options that edge-cache a loader's GraphQL subrequest for `ttlSeconds` (Cloudflare's

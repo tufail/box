@@ -1,7 +1,7 @@
 import type { Route } from "./+types/home";
 import { Welcome } from "../welcome/welcome";
 import { graphqlRequest } from "workers/graphqlClient";
-import { SEARCH_NEW_ARRIVALS, TOP_SELLERS_QUERY, mapTopSellerToSearchItem, GET_PRODUCT_VARIANT_ASSETS, type SearchProductsData, type SearchTopSellingVariables, type TopSellersData, type TopSellersVariables, type ProductVariantAssetsData, type ProductVariantAssetsVariables } from "~/graphql/product";
+import { SEARCH_NEW_ARRIVALS, SEARCH_HOME_BEST_SELLERS, homeBestSellerToSearchItem, type HomeBestSellerItem, type HomeBestSellersData, type SearchProductsData, type SearchTopSellingVariables } from "~/graphql/product";
 import { GET_BANNER_BY_SLUG, type BannerData, type BannerVariables } from "~/graphql/banner";
 import { HOME_COLLECTIONS_QUERY, type HomeCollectionsResult } from "~/graphql/collection";
 import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from "~/lib/seo";
@@ -28,21 +28,37 @@ export function meta({ location }: Route.MetaArgs) {
 	return [{ title }, { name: "description", content: description }, { tagName: "link" as const, rel: "canonical", href: canonicalUrl }, ...hreflangTags(SITE_URL, "/"), { property: "og:type", content: "website" }, { property: "og:title", content: title }, { property: "og:description", content: description }, { property: "og:url", content: canonicalUrl }, { property: "og:site_name", content: SITE_NAME }, { property: "og:image", content: DEFAULT_OG_IMAGE }, { property: "og:image:width", content: "1200" }, { property: "og:image:height", content: "630" }, { name: "twitter:card", content: "summary_large_image" }, { name: "twitter:title", content: title }, { name: "twitter:description", content: description }, { name: "twitter:image", content: DEFAULT_OG_IMAGE }];
 }
 
+// One card per product: the first in-stock variant the index lists for it (its
+// best-selling in-stock variant, since the index sorts variants by their own sales),
+// ranked by the product's total salesCount. Stable sort keeps the index order on ties.
+function rankBestSellers(items: HomeBestSellerItem[], limit: number) {
+	const firstVariantByProduct = new Map<string, HomeBestSellerItem>();
+	for (const item of items) {
+		if (!item.inStock) continue;
+		if (!firstVariantByProduct.has(item.productId)) firstVariantByProduct.set(item.productId, item);
+	}
+	return [...firstVariantByProduct.values()]
+		.sort((a, b) => (b.customProductMappings?.salesCount ?? 0) - (a.customProductMappings?.salesCount ?? 0))
+		.slice(0, limit)
+		.map(homeBestSellerToSearchItem);
+}
+
 export async function loader({ context, request }: Route.LoaderArgs) {
 	const env = context.cloudflare.env;
 	const vendureBase = (env.VENDURE_SHOP_API ?? "").replace(/\/shop-api\/?$/, "");
 
 	const cacheOpts = { request, cf: { cacheTtl: 300, cacheEverything: true } } as const;
 
-	// topSellers is a dedicated resolver with no inStock filter argument, so it's
-	// over-fetched and filtered to inStock below instead. Stock is thin enough
-	// in practice that only ~20 of the ~134 total ranked products are ever in
-	// stock at once (the 12th in-stock one can rank as low as #118), so the
-	// over-fetch window needs to cover effectively the whole ranked list, not
-	// just the top few dozen. The search index's SearchInput does support
-	// inStock directly (used below), so new arrivals doesn't need this treatment.
+	// Best-sellers come from the search index with inStock filtered server-side,
+	// one row per in-stock VARIANT, so no out-of-stock over-fetch and no follow-up
+	// call for variant photos/stock (search items already carry both). This replaced
+	// topSellers(limit: 200): that resolver can't filter by stock, so it pulled the
+	// whole ranked list and then needed a second, sequential variant-assets request.
+	// The index's own salesCount sort is per-variant and doesn't match the real
+	// product ranking, so items are re-sorted below by the product-level
+	// customProductMappings.salesCount (the same numbers topSellers returns).
 	const [topSellingResult, newArrivalsResult, bannerResult, collectionsResult] = await Promise.allSettled([
-		graphqlRequest<TopSellersData, TopSellersVariables>(env, TOP_SELLERS_QUERY, { limit: 200 }, cacheOpts),
+		graphqlRequest<HomeBestSellersData, SearchTopSellingVariables>(env, SEARCH_HOME_BEST_SELLERS, { input: { take: 100, groupByProduct: false, inStock: true, sort: { salesCount: "DESC" } } }, cacheOpts),
 		graphqlRequest<SearchProductsData, SearchTopSellingVariables>(env, SEARCH_NEW_ARRIVALS, { input: { take: 10, groupByProduct: false, inStock: true } }, cacheOpts),
 		graphqlRequest<BannerData, BannerVariables>(env, GET_BANNER_BY_SLUG, { slug: "home-carousel" }, cacheOpts),
 		graphqlRequest<HomeCollectionsResult>(
@@ -63,50 +79,10 @@ export async function loader({ context, request }: Route.LoaderArgs) {
 
 	const homeCollections = collectionsResult.status === "fulfilled" ? collectionsResult.value.data.collections.items : [];
 
-	const topSellers = topSellingResult.status === "fulfilled" ? topSellingResult.value.data.topSellers : [];
-	// A few spare candidates beyond the 12 shown: a card whose product turns out to have no
-	// purchasable variant at all is dropped below, and the spares backfill that slot.
-	const inStockTopSellers = topSellers.filter((t) => t.inStock).slice(0, 16);
-
-	// topSellers only returns the product-level image — batch-fetch each
-	// variant's own photo in one follow-up request (by product id, not one
-	// request per card) so "Best-Sellers Edition" shows the actual flavor/size
-	// being listed instead of always the product's default image. Scoped to
-	// the already-filtered candidates, not the full over-fetch candidate set --
-	// the products list query silently caps at its default page size (100),
-	// so requesting it for all ~130+ candidates was dropping some products
-	// entirely and leaving their cards on the (sometimes wrong) generic asset.
-	const variantsByProductId = new Map<string, ProductVariantAssetsData["products"]["items"][number]["variants"]>();
-	if (inStockTopSellers.length > 0) {
-		const productIds = [...new Set(inStockTopSellers.map((t) => t.productId))];
-		const variantAssetsResult = await graphqlRequest<ProductVariantAssetsData, ProductVariantAssetsVariables>(env, GET_PRODUCT_VARIANT_ASSETS, { ids: productIds }, cacheOpts).catch(() => null);
-		for (const product of variantAssetsResult?.data.products.items ?? []) variantsByProductId.set(product.id, product.variants);
-	}
-
-	// topSellers has one row per product, naming its best-selling variant -- but its `inStock`
-	// flag is product-level (any variant in stock), so that named variant can itself be sold
-	// out (e.g. Gold Standard's top seller, Double Rich Chocolate) while a sibling flavor is
-	// available. Linking the sold-out one sent customers to an Out of stock page; instead swap
-	// the card to the first purchasable variant. Falls back to the row as-is when the variant
-	// lookup failed, so a failed lookup never empties the section.
-	const resolved = inStockTopSellers.flatMap((t) => {
-		const variants = variantsByProductId.get(t.productId);
-		if (!variants) return [{ t, preview: null as string | null }];
-		const isAvailable = (v: (typeof variants)[number]) => v.stockLevel !== "OUT_OF_STOCK";
-		const listed = variants.find((v) => v.id === t.productVariantId);
-		const pick = listed && isAvailable(listed) ? listed : (variants.find((v) => isAvailable(v) && v.stockQty > 0) ?? variants.find(isAvailable));
-		if (!pick) return [];
-		if (pick === listed) return [{ t, preview: pick.featuredAsset?.preview ?? null }];
-		return [
-			{
-				t: { ...t, productVariantId: pick.id, productVariantName: pick.name, variantSlug: pick.customFields?.slug ?? null, priceWithTax: { min: pick.priceWithTax, max: pick.priceWithTax }, stockQty: pick.stockQty },
-				preview: pick.featuredAsset?.preview ?? null,
-			},
-		];
-	});
+	const topSellingItems = topSellingResult.status === "fulfilled" ? topSellingResult.value.data.search.items : [];
 
 	return {
-		products: resolved.slice(0, 12).map(({ t, preview }) => mapTopSellerToSearchItem(t, preview)),
+		products: rankBestSellers(topSellingItems, 12),
 		newProducts: newArrivalsResult.status === "fulfilled" ? newArrivalsResult.value.data.search.items : [],
 		vendureBase,
 		carouselItems: bannerItems,
