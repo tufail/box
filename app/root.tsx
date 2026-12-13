@@ -244,24 +244,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
 				<meta name="application-name" content="NutriBox" />
 				<Meta />
 				<Links />
-				{/* Google tag (gtag.js), production hostname only: local dev
-				    (localhost) and preview builds were sending visits and test
-				    conversions into the live GA4 / Google Ads accounts. Off the real
-				    site window.gtag stays undefined, which trackPurchaseConversion
-				    already treats as "don't send". */}
+				{/* Google Tag Manager (GTM-NZ2FLDHT), production hostname only: local
+				    dev and preview builds must not send visits or test conversions
+				    into the live accounts. The container already holds the GA4
+				    (G-T5GQGKSJM2) and Google Ads (AW-18541647227) Google tags and the
+				    Meta pixel, so gtag.js is no longer loaded separately (that would
+				    double-count). window.gtag stays defined as a dataLayer push so
+				    trackPurchaseConversion's gtag('event','conversion',…) is still
+				    picked up by the Google tag inside the container; off the real
+				    site it stays undefined, which that helper treats as "don't send". */}
 				<script
 					dangerouslySetInnerHTML={{
 						__html: `
 							if (/^(www\\.)?nutribox\\.qa$/.test(location.hostname)) {
-								var s = document.createElement('script');
-								s.async = true;
-								s.src = 'https://www.googletagmanager.com/gtag/js?id=G-T5GQGKSJM2';
-								document.head.appendChild(s);
 								window.dataLayer = window.dataLayer || [];
 								window.gtag = function(){dataLayer.push(arguments);};
-								gtag('js', new Date());
-								gtag('config', 'G-T5GQGKSJM2');
-								gtag('config', 'AW-18541647227');
+								dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
+								var s = document.createElement('script');
+								s.async = true;
+								s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NZ2FLDHT';
+								document.head.appendChild(s);
 							}
 						`,
 					}}

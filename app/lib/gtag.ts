@@ -1,11 +1,12 @@
 declare global {
 	interface Window {
 		gtag?: (...args: unknown[]) => void;
+		dataLayer?: unknown[];
 	}
 }
 
 // "Purchase (2)" conversion action, shared by sales@nutribox.qa (2026-12-11). The
-// account's `config` call lives in root.tsx's Google tag snippet.
+// Google Ads tag itself is configured inside the GTM container (root.tsx).
 const ADS_PURCHASE_SEND_TO = "AW-18541647227/49P8CPLzuskdEPuqrIlF";
 
 /**
@@ -29,5 +30,15 @@ export function trackPurchaseConversion(orderCode: string, totalWithTax: number,
 		value: totalWithTax / 100,
 		currency: currencyCode || "QAR",
 		transaction_id: orderCode,
+	});
+	// Plain GTM event for tags configured in the container (e.g. the Meta pixel
+	// "Purchase" tag): trigger = Custom Event "purchase".
+	window.dataLayer?.push({
+		event: "purchase",
+		ecommerce: {
+			transaction_id: orderCode,
+			value: totalWithTax / 100,
+			currency: currencyCode || "QAR",
+		},
 	});
 }
