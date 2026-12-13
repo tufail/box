@@ -345,7 +345,7 @@ export default function MegaMenu({ megaMenu, mobileOpen = false, onMobileClose }
 	}, []);
 
 	const mobilePanel = (
-		<div className="md:hidden">
+		<div className="xl:hidden">
 			{/* Backdrop */}
 			<div className={`fixed inset-0 bg-black/50 z-40 transition-opacity duration-300 ${mobileOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} onClick={onMobileClose} />
 			{/* Panel */}
@@ -461,7 +461,7 @@ export default function MegaMenu({ megaMenu, mobileOpen = false, onMobileClose }
 			{mounted && createPortal(mobilePanel, document.body)}
 
 			{/* ── Desktop nav row — inline, sits next to the logo in the header ──── */}
-			<div className="hidden md:flex items-center gap-6 lg:gap-8" ref={menuRef}>
+			<div className="hidden xl:flex items-center gap-6 2xl:gap-8" ref={menuRef}>
 				<BrandsDropdown />
 
 				{navItems.map((item, index) => {

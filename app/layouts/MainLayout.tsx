@@ -623,7 +623,7 @@ export default function MainLayout({ children, megaMenu, pageSections }: MainLay
 					    other — not centered in the header. */}
 					<div className="flex items-center gap-4 lg:gap-6 flex-shrink-0 min-w-0">
 						<div className="flex items-center gap-2 flex-shrink-0">
-							<button className="md:hidden text-gray-600 hover:text-primary transition-colors" onClick={() => setMobileMenuOpen(true)} aria-label={t.openMenu} aria-haspopup="true" aria-expanded={mobileMenuOpen}>
+							<button className="xl:hidden text-gray-600 hover:text-primary transition-colors" onClick={() => setMobileMenuOpen(true)} aria-label={t.openMenu} aria-haspopup="true" aria-expanded={mobileMenuOpen}>
 								<Menu size={22} strokeWidth={1.5} />
 							</button>
 							<LocaleLink to="/" className="font-bold text-xl md:ms-0">
