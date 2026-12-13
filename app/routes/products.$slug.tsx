@@ -1,7 +1,7 @@
 import type { Route } from "./+types/products.$slug";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useFetcher, useLocation, redirect, type ShouldRevalidateFunctionArgs } from "react-router";
+import { useFetcher, useLocation, useParams, redirect, type ShouldRevalidateFunctionArgs } from "react-router";
 import { useSession } from "~/context/SessionContext";
 import Link from "~/components/LocaleLink";
 import { useCart } from "~/context/CartContext";
@@ -27,7 +27,7 @@ import type { SubscriptionPlan } from "~/graphql/subscription";
 import { useNotification } from "~/context/NotificationContext";
 import { useWishlist, type WishlistItem } from "~/context/WishlistContext";
 import { SITE_NAME, SITE_URL } from "~/lib/seo";
-import { getLocaleFromPathname, localizePath, stripLocalePrefix, hreflangTags } from "~/lib/i18n";
+import { getLocaleFromPathname, localizePath, stripLocalePrefix, hreflangTags, type Locale } from "~/lib/i18n";
 import { hasParentPage as productHasParentPage } from "~/lib/sitemapProductGroups";
 import { WriteReviewModal, AllReviewsModal, NO_REVIEW_FILTERS, type ReviewFilters } from "~/components/ProductReviewModals";
 import { LEGACY_PRODUCT_SLUG_REDIRECTS, legacyPrefixCandidates } from "~/lib/legacyProductSlugs";
@@ -484,7 +484,76 @@ function PlanFrequencySelect({ plans, value, onChange, disabled, locale, recomme
 
 // ── Meta ───────────────────────────────────────────────────────────────────
 
-export function meta({ loaderData }: Route.MetaArgs) {
+// ── Per-URL variant view ─────────────────────────────────────────────────────
+// Everything about the page that depends on WHICH of the product's URLs is being
+// viewed (the bare product URL or one variant's URL). One pure function, used by
+// the loader (SSR, what crawlers get for every URL) and by the component/meta()
+// after an in-page variant switch that skips the loader -- so both always agree.
+//
+// Hybrid multi-page variant setup (Google's "multi-page" product variants):
+// - Variant URLs are self-canonical, indexable pages for specific purchase intent
+//   (one flavour/size: its own image, price, stock, description). Listings link here.
+// - The PARENT (bare product URL) of a multi-variant product is a self-canonical,
+//   indexable page for broad product-family intent ("dymatize iso 100"): product-level
+//   content, all options, nothing preselected. Every variant page links to it from its
+//   breadcrumb, and it's listed in sitemap-product-groups-*.xml.
+// - A single-variant product has no family page: its one variant is always the
+//   selection, on the bare URL too, and the bare URL canonicalizes to the variant's URL
+//   (same content). Also right when the variant's slug equals the product's slug.
+// Auto-selection on the bare URL happens only when there is nothing to choose: the
+// variants carry no options at all (no option group, so no pills). A product with any
+// option group, even a single variant with a single option (e.g. "Unflavored"), shows
+// the bare URL with nothing selected, like any other parent page.
+export interface VariantView {
+	selectedVariantId: string | null;
+	isProductUrl: boolean;
+	// True when the page is about one specific variant: drives the variant title in the
+	// H1, meta title and last breadcrumb.
+	isVariantUrl: boolean;
+	// The URL being viewed -- feeds self-referencing links (reviews, share link).
+	pageSlug: string;
+	canonicalUrl: string;
+	activeVariantName: string | null;
+	// Flavor option of the selected variant, so the comparison table matches like-for-like.
+	comparisonFlavorOption: string | null;
+}
+
+export function resolveVariantView(product: ProductDetailItem, slug: string, origin: string, locale: Locale, knownVariantId: string | null = null): VariantView {
+	const activeVariantId = knownVariantId ?? product.variants.find((v) => v.customFields?.slug === slug)?.id ?? null;
+	const hasNoOptions = product.variants.every((v) => v.options.length === 0);
+	const onlyVariant = hasNoOptions ? (product.variants[0] ?? null) : null;
+	const isProductUrl = activeVariantId === null && !onlyVariant;
+	const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
+	const isVariantUrl = !!activeVariant?.customFields?.slug || !!onlyVariant;
+	const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
+	// Canonical: self-referencing, except a single-variant product's bare URL, which points
+	// at its one variant's URL (the only indexed page for it).
+	const singleVariantSlug = product.variants.length === 1 ? product.variants[0].customFields?.slug : null;
+	const canonicalSlug = isProductUrl && singleVariantSlug ? singleVariantSlug : pageSlug;
+	return {
+		selectedVariantId: activeVariant?.id ?? null,
+		isProductUrl,
+		isVariantUrl,
+		pageSlug,
+		canonicalUrl: `${origin}${localizePath(`/products/${canonicalSlug}`, locale)}`,
+		// A variant's own URL is titled after its variant (flavour + size), so each indexable
+		// variant page has a distinct title; a product with no per-variant URLs uses the product name.
+		activeVariantName: isVariantUrl ? variantDisplayTitle(activeVariant) : null,
+		comparisonFlavorOption: activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null,
+	};
+}
+
+// The loader's per-URL values, or -- after an in-page switch to a sibling variant URL
+// that skipped the loader -- the same values derived for the URL now in the address bar.
+function currentVariantView<T extends VariantView & { product: ProductDetailItem; requestSlug: string; locale: Locale }>(data: T, urlSlug: string | undefined): VariantView {
+	if (!urlSlug || urlSlug === data.requestSlug) return data;
+	const isOwnSlug = urlSlug === data.product.slug || data.product.variants.some((v) => v.customFields?.slug === urlSlug);
+	if (!isOwnSlug) return data;
+	return resolveVariantView(data.product, urlSlug, new URL(data.canonicalUrl).origin, data.locale);
+}
+
+export function meta({ loaderData: rawLoaderData, params }: Route.MetaArgs) {
+	const loaderData = rawLoaderData ? { ...rawLoaderData, ...currentVariantView(rawLoaderData, params.slug) } : rawLoaderData;
 	const product = loaderData?.product;
 	const canonicalUrl = loaderData?.canonicalUrl ?? "";
 	const vendureBase = loaderData?.vendureBase ?? "";
@@ -560,10 +629,25 @@ export function meta({ loaderData }: Route.MetaArgs) {
 // Trade-off: the stock shown isn't refreshed after adding to cart until the next load.
 const NO_RELOAD_AFTER_POST = new Set(["/api/cart", "/api/bundle", "/api/reviews", "/api/questions", "/api/newsletter", "/api/stock-notification"]);
 
-export function shouldRevalidate({ formMethod, formAction, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+// Every URL (product + variant slugs) of the product currently on screen, set by the
+// page component in the browser. Lets shouldRevalidate recognise a flavour/size switch.
+let currentProductSlugs: ReadonlySet<string> = new Set();
+
+export function shouldRevalidate({ formMethod, formAction, currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
 	if (formMethod && formMethod.toUpperCase() !== "GET" && formAction) {
 		const path = new URL(formAction, "http://localhost").pathname;
 		if (NO_RELOAD_AFTER_POST.has(path)) return false;
+		return defaultShouldRevalidate;
+	}
+	// Flavour/size pill: a plain link to a sibling variant's own URL of the same product,
+	// same language, no query change. Everything for it is already loaded, so skip the
+	// ~1 s loader rerun; the page derives the per-URL values itself (currentVariantView).
+	// Each variant URL is still fully server-rendered when opened directly (crawlers).
+	if (!formMethod && currentUrl.search === nextUrl.search && getLocaleFromPathname(currentUrl.pathname) === getLocaleFromPathname(nextUrl.pathname)) {
+		const slugOf = (u: URL) => stripLocalePrefix(u.pathname).match(/^\/products\/([^/]+)$/)?.[1];
+		const from = slugOf(currentUrl);
+		const to = slugOf(nextUrl);
+		if (from && to && from !== to && currentProductSlugs.has(from) && currentProductSlugs.has(to)) return false;
 	}
 	return defaultShouldRevalidate;
 }
@@ -636,40 +720,9 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 			throw new Response("Not Found", { status: 404 });
 		}
 
-		// Hybrid multi-page variant setup (Google's "multi-page" product variants):
-		// - Variant URLs are self-canonical, indexable pages for specific purchase intent
-		//   (one flavour/size: its own image, price, stock, description). Listings link here.
-		// - The PARENT (bare product URL) of a multi-variant product is a self-canonical,
-		//   indexable page for broad product-family intent ("dymatize iso 100"): product-level
-		//   content, all options, nothing preselected. Every variant page links to it from its
-		//   breadcrumb, and it's listed in sitemap-product-groups-*.xml.
-		// - A single-variant product has no family page: its one variant is always the
-		//   selection, on the bare URL too, and the bare URL canonicalizes to the variant's URL
-		//   (same content). Also right when the variant's slug equals the product's slug,
-		//   which resolves here as a product, not a variant.
-		// Auto-selection on the bare URL happens only when there is nothing to choose: the
-		// variants carry no options at all (no option group, so no pills). The first variant is
-		// then the page's data -- matching the component, which selects variants[0] when there
-		// are no option groups. A product with any option group, even a single variant with a
-		// single option (e.g. "Unflavored"), shows the bare URL with nothing selected, like
-		// any other parent page; the shopper picks the option.
-		const hasNoOptions = product.variants.every((v) => v.options.length === 0);
-		const onlyVariant = hasNoOptions ? (product.variants[0] ?? null) : null;
-		const isProductUrl = activeVariantId === null && !onlyVariant;
-		const activeVariant = activeVariantId ? (product.variants.find((v) => v.id === activeVariantId) ?? product.variants[0]) : onlyVariant;
-		// True when the page is about one specific variant: on its own URL (the normal case),
-		// or an option-less product on any of its URLs. Drives the variant title in the H1,
-		// meta title and last breadcrumb.
-		const isVariantUrl = !!activeVariant?.customFields?.slug || !!onlyVariant;
-		// pageSlug is the URL being viewed -- feeds this page's self-referencing links (reviews,
-		// "see customer reviews", rating filters, share link).
-		const pageSlug = isVariantUrl && activeVariant?.customFields?.slug ? activeVariant.customFields.slug : product.slug;
-		// Canonical: self-referencing, except a single-variant product's bare URL, which points
-		// at its one variant's URL -- with only one purchasable item there is no product family
-		// to rank for, so the variant URL (the one listings link to) is the only indexed page.
-		const singleVariantSlug = product.variants.length === 1 ? product.variants[0].customFields?.slug : null;
-		const canonicalSlug = isProductUrl && singleVariantSlug ? singleVariantSlug : pageSlug;
-		const canonicalUrl = `${url.origin}${localizePath(`/products/${canonicalSlug}`, locale)}`;
+		const view = resolveVariantView(product, slugParam, url.origin, locale, activeVariantId);
+		const { isProductUrl, isVariantUrl, pageSlug, canonicalUrl } = view;
+		const activeVariant = view.selectedVariantId ? (product.variants.find((v) => v.id === view.selectedVariantId) ?? null) : null;
 		// Whether this product has its own parent page distinct from every variant page (multi-
 		// variant, every variant with its own slug different from the product slug) -- the
 		// variant breadcrumb links to it. Shared with the sitemap so both apply the same rule.
@@ -707,21 +760,18 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const initialQuestions: ProductQuestionItem[] = questionsResult.status === "fulfilled" ? (questionsResult.value.data.productQuestionsBySlug?.items ?? []) : [];
 		const initialQuestionsTotal: number = questionsResult.status === "fulfilled" ? (questionsResult.value.data.productQuestionsBySlug?.totalItems ?? 0) : 0;
 
-		// A variant's own URL is titled after its variant (flavour + size), so each indexable
-		// variant page has a distinct title; a product with no per-variant URLs uses the product name.
-		const activeVariantName = isVariantUrl ? variantDisplayTitle(activeVariant) : null;
-
 		// Comparison table data is fetched client-side (ProductComparisonTable, via
 		// /api/product-comparison) — it's a supplementary section, not something
 		// every visitor needs immediately, so it shouldn't hold up the PDP's own
-		// SSR render. Only cheap, already-in-hand values are computed here: the
-		// group id (gates whether the component renders at all) and the flavor
-		// option name (so a cross-brand comparison matches Chocolate-vs-Chocolate,
-		// not whichever variant happened to be listed first).
+		// SSR render. Only the group id (gates whether the component renders at all)
+		// is computed here; the flavor option comes from resolveVariantView.
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
-		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, selectedVariantId: activeVariant?.id ?? null, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		// requestSlug: the slug this loader ran for. When the browser later switches to a
+		// sibling variant's URL without rerunning the loader (see shouldRevalidate), the
+		// component and meta() see that the URL slug differs and derive the per-variant
+		// values themselves, with the same resolveVariantView.
+		return { product, vendureBase, similarProducts, requestSlug: slugParam, ...view, hasParentPage, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1084,7 +1134,14 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts, selectedVariantId, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts, hasParentPage, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, locale } = loaderData;
+	// Per-URL values: the loader's, or re-derived after an in-page flavour/size switch
+	// (which skips the loader -- see shouldRevalidate). Identical on the server render.
+	const { slug: urlSlug } = useParams();
+	const { selectedVariantId, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, comparisonFlavorOption } = currentVariantView(loaderData, urlSlug);
+	if (typeof window !== "undefined") {
+		currentProductSlugs = new Set([product.slug, ...product.variants.map((v) => v.customFields?.slug).filter((s): s is string => !!s)]);
+	}
 	const t = PDP_COPY[locale];
 	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
 	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
