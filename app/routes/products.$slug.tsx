@@ -1,7 +1,7 @@
 import type { Route } from "./+types/products.$slug";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useFetcher, useLocation, redirect } from "react-router";
+import { useFetcher, useLocation, redirect, type ShouldRevalidateFunctionArgs } from "react-router";
 import { useSession } from "~/context/SessionContext";
 import Link from "~/components/LocaleLink";
 import { useCart } from "~/context/CartContext";
@@ -550,6 +550,23 @@ export function meta({ loaderData }: Route.MetaArgs) {
 // ── Loader ─────────────────────────────────────────────────────────────────
 
 // Renamed-product redirects (exact map + prefix rules) live in ~/lib/legacyProductSlugs.
+
+// Posts made from this page that change nothing its own loader returns. By default
+// React Router reruns every loader on the page after any fetcher/form submission —
+// here that meant a full product reload (~1 s: reviews, Q&A, rankings, related
+// products) after each Add to Cart, with the button stuck on "Adding…" until it
+// finished. The cart panel, bundle offers, reviews and Q&A refresh themselves.
+// Auth/account/loyalty posts still revalidate (signing in changes the page).
+// Trade-off: the stock shown isn't refreshed after adding to cart until the next load.
+const NO_RELOAD_AFTER_POST = new Set(["/api/cart", "/api/bundle", "/api/reviews", "/api/questions", "/api/newsletter", "/api/stock-notification"]);
+
+export function shouldRevalidate({ formMethod, formAction, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+	if (formMethod && formMethod.toUpperCase() !== "GET" && formAction) {
+		const path = new URL(formAction, "http://localhost").pathname;
+		if (NO_RELOAD_AFTER_POST.has(path)) return false;
+	}
+	return defaultShouldRevalidate;
+}
 
 export async function loader({ params, request, context }: Route.LoaderArgs) {
 	const slugParam = params.slug!;

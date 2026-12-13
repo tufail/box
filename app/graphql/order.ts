@@ -246,6 +246,7 @@ export const ADJUST_ORDER_LINE_MUTATION = `
             id name sku
             product { name slug featuredAsset { preview } }
           }
+          customFields { bundleGroupId }
         }
       }
       ... on InsufficientStockError { errorCode message quantityAvailable }

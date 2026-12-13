@@ -102,10 +102,17 @@ export async function action({ request, context }: Route.ActionArgs) {
         }
       }
       let bundleGroups: ActiveOrderBundlesData["activeOrderBundles"] = [];
-      try {
-        const { data: vd } = await graphqlRequest<ValidateOrderBundlesResult>(env, VALIDATE_ORDER_BUNDLES_MUTATION, undefined, { request });
-        bundleGroups = vd.validateOrderBundles ?? [];
-      } catch { /* non-critical */ }
+      // Re-validating bundles is a ~350 ms backend round trip; only worth it when the
+      // updated cart still has a bundle line. When the adjust didn't return an Order
+      // (an error result), validate as before rather than guess.
+      const adjusted = data.adjustOrderLine as { __typename: string; lines?: { customFields?: { bundleGroupId?: string | null } | null }[] };
+      const hasBundleLines = adjusted.__typename !== "Order" || (adjusted.lines ?? []).some((l) => !!l.customFields?.bundleGroupId);
+      if (hasBundleLines) {
+        try {
+          const { data: vd } = await graphqlRequest<ValidateOrderBundlesResult>(env, VALIDATE_ORDER_BUNDLES_MUTATION, undefined, { request });
+          bundleGroups = vd.validateOrderBundles ?? [];
+        } catch { /* non-critical */ }
+      }
 
       return new Response(
         JSON.stringify({ adjustOrderLine: data.adjustOrderLine, bundleGroups }),
