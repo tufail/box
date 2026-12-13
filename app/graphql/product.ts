@@ -48,7 +48,6 @@ export interface RelatedProductVariant {
   id: string;
   name: string;
   priceWithTax: number;
-  currencyCode: string;
   stockLevel: string;
   stockQty: number;
   featuredAsset: { id: string; preview: string } | null;
@@ -85,7 +84,6 @@ export interface ProductDetailItem {
   variants: ProductDetailVariant[];
   facetValues: { name: string; code: string; facet: { name: string; code: string } }[];
   collections: { id: string; name: string; slug: string; breadcrumbs: { name: string; slug: string }[] }[];
-  relatedProducts: RelatedProduct[];
 }
 
 export interface ProductDetailData {
@@ -134,20 +132,33 @@ const PRODUCT_DETAIL_FIELDS = `
   }
   facetValues { name code facet { name code } }
   collections { id name slug breadcrumbs { name slug } }
-  relatedProducts(limit: 16) {
-    id
-    name
-    slug
-    featuredAsset { id preview }
-    variants {
-      id
-      name
-      priceWithTax
-      currencyCode
-      stockLevel
-      stockQty
-      featuredAsset { id preview }
-      customFields { rrp slug }
+`;
+
+// "You may also like" — real co-purchase recommendations. Deliberately NOT part of
+// PRODUCT_DETAIL_FIELDS (the main product query every other SSR call waits on): run
+// as its own lean query in parallel instead (lib/relatedProducts.ts). limit 16 so
+// enough remain after the in-stock filter there (the field has no stock argument).
+export interface RelatedProductsData {
+  product: { relatedProducts: RelatedProduct[] } | null;
+}
+export const RELATED_PRODUCTS_QUERY = `
+  query RelatedProducts($id: ID!) {
+    product(id: $id) {
+      relatedProducts(limit: 16) {
+        id
+        name
+        slug
+        featuredAsset { id preview }
+        variants {
+          id
+          name
+          priceWithTax
+          stockLevel
+          stockQty
+          featuredAsset { id preview }
+          customFields { rrp slug }
+        }
+      }
     }
   }
 `;
@@ -251,7 +262,8 @@ export interface SearchProductsData {
 // only exists in the ES index (avgRating, soldCount30d, bestSellerRank) isn't
 // available here — ProductCard already hides those badges when absent.
 export function relatedProductToSearchItem(p: RelatedProduct): SearchProductItem | null {
-  const variant = p.variants[0];
+  // First purchasable variant, so a product isn't dropped just because its first flavor sold out.
+  const variant = p.variants.find((v) => v.stockLevel !== "OUT_OF_STOCK") ?? p.variants[0];
   if (!variant) return null;
   const rrp = variant.customFields?.rrp ?? null;
   const discount = rrp && rrp > variant.priceWithTax ? rrp - variant.priceWithTax : 0;

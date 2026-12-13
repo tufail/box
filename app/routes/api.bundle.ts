@@ -57,7 +57,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       env,
       PRODUCT_BUNDLE_OFFERS_QUERY,
       { productId },
-      { request, locale }
+      // Public catalogue data, same for every visitor — edge-cached 5 min.
+      { ...edgeCached(request, 300), locale }
     );
     return Response.json({ productBundleOffers: data.productBundleOffers ?? [] });
   } catch {

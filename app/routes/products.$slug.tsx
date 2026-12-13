@@ -16,8 +16,9 @@ import ProductComparisonTable from "~/components/ProductComparisonTable";
 import ProductQA from "~/components/ProductQA";
 import BackInStockForm from "~/components/BackInStockForm";
 import RecentlyViewed from "~/components/RecentlyViewed";
+import { loadRelatedProducts } from "~/lib/relatedProducts";
 import { recordRecentlyViewed } from "~/lib/recentlyViewed";
-import { PRODUCT_DETAIL_QUERY, PRODUCT_DETAIL_BY_VARIANT_SLUG_QUERY, SEARCH_TOP_SELLING, PRODUCT_RATING_SUMMARY_QUERY, PRODUCT_REVIEWS_QUERY, relatedProductToSearchItem, productDetailToSearchItem, type ProductDetailData, type ProductDetailByVariantSlugData, type ProductDetailItem, type ProductDetailVariant, type SearchProductItem, type SearchProductsData, type SearchTopSellingVariables, type ProductRatingSummaryData, type ProductRatingSummary, type ProductReviewsData, type ReviewItem, type ReviewSortOrder, type VariantRanking } from "~/graphql/product";
+import { PRODUCT_DETAIL_QUERY, PRODUCT_DETAIL_BY_VARIANT_SLUG_QUERY, SEARCH_TOP_SELLING, PRODUCT_RATING_SUMMARY_QUERY, PRODUCT_REVIEWS_QUERY, productDetailToSearchItem, type ProductDetailData, type ProductDetailByVariantSlugData, type ProductDetailItem, type ProductDetailVariant, type SearchProductItem, type SearchProductsData, type SearchTopSellingVariables, type ProductRatingSummaryData, type ProductRatingSummary, type ProductReviewsData, type ReviewItem, type ReviewSortOrder, type VariantRanking } from "~/graphql/product";
 import { PRODUCT_QUESTIONS_QUERY, type ProductQuestionsData, type ProductQuestionItem } from "~/graphql/question";
 import VendureImage, { vendureImageUrl } from "~/components/VendureImage";
 import type { AddToCartResult, AddToCartOrderResult, InsufficientStockError } from "~/graphql/order";
@@ -657,17 +658,9 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		// variant breadcrumb links to it. Shared with the sitemap so both apply the same rule.
 		const hasParentPage = productHasParentPage(product);
 
-		// Real co-purchase recommendations ("customers who bought this also bought").
-		// Empty until orders with 2+ products have been paid (cold start for a young
-		// store) — the component fetches a same-collection fallback client-side in
-		// that case instead of blocking SSR with an extra query on every request.
-		const similarProducts: SearchProductItem[] = product.relatedProducts
-			.map(relatedProductToSearchItem)
-			.filter((p): p is SearchProductItem => p !== null && p.inStock)
-			.slice(0, 8);
 		const collectionSlug = product.collections[0]?.slug ?? null;
 
-		const [summaryResult, currentProductResult, reviewsResult, questionsResult] = await Promise.allSettled([
+		const [summaryResult, currentProductResult, reviewsResult, questionsResult, similarResult] = await Promise.allSettled([
 			graphqlRequest<ProductRatingSummaryData>(env, PRODUCT_RATING_SUMMARY_QUERY, { slug: product.slug }, edgeCached(request, 120)),
 			// Dedicated search for current product to get sold count + best seller data
 			graphqlRequest<SearchProductsData, SearchTopSellingVariables>(env, SEARCH_TOP_SELLING, { input: { term: product.name, groupByProduct: false, take: 5 } }, edgeCached(request, 120)),
@@ -677,7 +670,11 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 			// changes and "load more", this just seeds their first render.
 			graphqlRequest<ProductReviewsData>(env, PRODUCT_REVIEWS_QUERY, { slug: product.slug, take: 5, skip: 0, sort: "MOST_RELEVANT" }, edgeCached(request, 60)),
 			graphqlRequest<ProductQuestionsData>(env, PRODUCT_QUESTIONS_QUERY, { slug: product.slug, productVariantId: activeVariant?.id, options: { take: 10 } }, edgeCached(request, 60)),
+			// "You may also like", in-stock only — its own lean queries in this parallel
+			// batch, no longer inside the main product query everything else waits on.
+			loadRelatedProducts(env, request, locale, { id: product.id, slug: product.slug, collectionSlug }),
 		]);
+		const similarProducts = similarResult.status === "fulfilled" ? similarResult.value : [];
 
 		// Find current product in the dedicated search result (term: product.name)
 		const currentProductItems = currentProductResult.status === "fulfilled" ? currentProductResult.value.data.search.items : [];
@@ -707,7 +704,7 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
 		const comparisonGroupId = product.customFields?.comparisonGroupId ?? null;
 		const comparisonFlavorOption = activeVariant?.options.find((o) => /flavor/i.test(o.group.code) || /flavor/i.test(o.group.name))?.name ?? null;
 
-		return { product, vendureBase, similarProducts, similarCollectionSlug: collectionSlug, selectedVariantId: activeVariant?.id ?? null, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
+		return { product, vendureBase, similarProducts, selectedVariantId: activeVariant?.id ?? null, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, activeVariantName, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d, bestSellerRank, bestSellerCollection, bestSellerCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale };
 	} catch (e) {
 		if (e instanceof Response) throw e;
 		throw new Response("Not Found", { status: 404 });
@@ -1070,7 +1067,7 @@ function ProductInfoTabs({ description, warnings, productId, productSlug, produc
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProductDetailPage({ loaderData }: Route.ComponentProps) {
-	const { product, vendureBase, similarProducts: initialSimilarProducts, similarCollectionSlug, selectedVariantId, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
+	const { product, vendureBase, similarProducts, selectedVariantId, hasParentPage, canonicalUrl, pageSlug, isVariantUrl, isProductUrl, ratingSummary, initialReviews, initialQuestions, initialQuestionsTotal, soldCount30d: initialSold, bestSellerRank: initialRank, bestSellerCollection: initialCollection, bestSellerCollectionSlug: initialCollectionSlug, comparisonGroupId, comparisonFlavorOption, locale } = loaderData;
 	const t = PDP_COPY[locale];
 	// Share/copy-link use the URL being viewed (a variant URL keeps its flavour/size).
 	const shareUrl = `${canonicalUrl ? new URL(canonicalUrl).origin : ""}${localizePath(`/products/${pageSlug}`, locale)}`;
@@ -1219,27 +1216,6 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			.then((d) => setVariantRankings(d.rankings ?? []))
 			.catch(() => setVariantRankings([]));
 	}, [activeVariant?.id, locale]);
-
-	// Cold-start fallback for "similar products": SSR only sends real co-purchase
-	// data (product.relatedProducts). When that's empty — no paid multi-item
-	// orders yet for this store — fetch a same-collection fallback client-side
-	// instead of paying for that extra search query on every SSR request.
-	const [similarProducts, setSimilarProducts] = useState<SearchProductItem[]>(initialSimilarProducts);
-	useEffect(() => {
-		setSimilarProducts(initialSimilarProducts);
-		if (initialSimilarProducts.length > 0 || !similarCollectionSlug) return;
-		let cancelled = false;
-		fetch(`/api/concern-products?collectionSlug=${encodeURIComponent(similarCollectionSlug)}&take=9&lang=${locale}`)
-			.then((r) => r.json() as Promise<{ items: SearchProductItem[] }>)
-			.then((d) => {
-				if (cancelled) return;
-				setSimilarProducts((d.items ?? []).filter((p) => p.slug !== product.slug).slice(0, 8));
-			})
-			.catch(() => {});
-		return () => {
-			cancelled = true;
-		};
-	}, [initialSimilarProducts, similarCollectionSlug, product.slug, locale]);
 
 	// Free-shipping threshold shown in the Add to Cart tooltip — fetched from the
 	// same "top-bar-items" banner group as the header's top bar, so the two never
