@@ -2089,7 +2089,7 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 
 								{/* Trust badges */}
 								<div className="grid grid-cols-2 gap-x-3 gap-y-3 mt-3 p-4 bg-white/50 border border-gray-200 rounded-2xl">
-									{t.trustBadges(isExpressDelivery, freeShippingThreshold ?? "150").map((badge, i) => {
+									{t.trustBadges(isExpressDelivery, freeShippingThreshold ?? "99").map((badge, i) => {
 										const Icon = TRUST_BADGE_ICONS[i];
 										return (
 											<div key={badge.title} className={`flex items-start gap-2.5 ${i < 2 ? "pb-3 border-b border-gray-100" : ""}`}>
