@@ -4,6 +4,9 @@ import {
 	CANCEL_MY_SUBSCRIPTION_MUTATION,
 	PAUSE_MY_SUBSCRIPTION_MUTATION,
 	RESUME_MY_SUBSCRIPTION_MUTATION,
+	UPDATE_MY_SUBSCRIPTION_ADDRESS_MUTATION,
+	REQUEST_SUBSCRIPTION_CARD_UPDATE_MUTATION,
+	type UpdateMySubscriptionAddressData,
 	type CancelMySubscriptionData,
 	type PauseMySubscriptionData,
 	type ResumeMySubscriptionData,
@@ -44,6 +47,30 @@ export async function action({ request, context }: Route.ActionArgs) {
 			return json({ subscription: data.cancelMySubscription });
 		} catch (e) {
 			return json({ error: extractErrorMessage(e, "Failed to cancel subscription") }, 400);
+		}
+	}
+
+	// Card subscriptions: deliver future renewals to another saved address (the
+	// backend checks it belongs to this customer).
+	if (intent === "address") {
+		if (!body.addressId) return json({ error: "Missing address" }, 400);
+		try {
+			const { data } = await graphqlRequest<UpdateMySubscriptionAddressData>(env, UPDATE_MY_SUBSCRIPTION_ADDRESS_MUTATION, { id, addressId: body.addressId }, { request });
+			return json({ subscription: data.updateMySubscriptionAddress });
+		} catch (e) {
+			return json({ error: extractErrorMessage(e, "Failed to change the delivery address") }, 400);
+		}
+	}
+
+	// Card subscriptions: returns SkipCash's page where the customer replaces the card.
+	if (intent === "card") {
+		try {
+			const { data } = await graphqlRequest<{ requestSubscriptionCardUpdate: string }>(env, REQUEST_SUBSCRIPTION_CARD_UPDATE_MUTATION, { id }, { request });
+			const payUrl = data.requestSubscriptionCardUpdate;
+			if (!/^https:\/\//i.test(payUrl)) return json({ error: "Could not open the card update page" }, 400);
+			return json({ payUrl });
+		} catch (e) {
+			return json({ error: extractErrorMessage(e, "Could not open the card update page") }, 400);
 		}
 	}
 

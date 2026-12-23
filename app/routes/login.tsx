@@ -55,7 +55,8 @@ export function loader({ request }: Route.LoaderArgs) {
 
 export default function LoginPage({ loaderData }: Route.ComponentProps) {
   const returnTo = loaderData.redirect;
-  const safeReturn = returnTo.startsWith("/") ? returnTo : "/";
+  // Same-site paths only: "//host" and "/\host" are treated as other sites by browsers.
+  const safeReturn = returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.startsWith("/\\") ? returnTo : "/";
   const locale = getLocaleFromPathname(useLocation().pathname);
   const t = COPY[locale];
 

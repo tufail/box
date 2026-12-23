@@ -5,7 +5,20 @@ export type SubscriptionInterval = "DAILY" | "WEEKLY" | "BIWEEKLY" | "MONTHLY" |
 
 export type SubscriptionState = "PENDING" | "TRIAL" | "ACTIVE" | "PAUSED" | "PAST_DUE" | "CANCELLED" | "EXPIRED";
 
-export type SubscriptionCycleState = "PENDING" | "AWAITING_PAYMENT" | "SUCCESS" | "FAILED" | "SKIPPED";
+export type SubscriptionCycleState = "PENDING" | "AWAITING_PAYMENT" | "SUCCESS" | "FAILED" | "SKIPPED" | "AWAITING_STOCK" | "NEEDS_REVIEW";
+
+// EMAIL = old flow (pay each cycle from an email link); GATEWAY = card charged
+// automatically by SkipCash (the per-product subscribe flow).
+export type SubscriptionBillingMode = "EMAIL" | "GATEWAY";
+
+export interface SubscriptionAddress {
+	fullName: string | null;
+	streetLine1: string | null;
+	streetLine2: string | null;
+	city: string | null;
+	province: string | null;
+	phoneNumber: string | null;
+}
 
 export interface SubscriptionPlan {
 	id: string;
@@ -48,6 +61,10 @@ export interface CustomerSubscription {
 	pausedUntil: string | null;
 	trialEndsAt: string | null;
 	cycles: SubscriptionCyclePublic[];
+	billingMode: SubscriptionBillingMode;
+	recurringAmount: number | null;
+	deliveryAddress: SubscriptionAddress | null;
+	productVariant: SubscriptionVariantInfo | null;
 }
 
 export interface AvailableSubscriptionPlansData {
@@ -88,6 +105,17 @@ export interface SubscriptionVariantData {
 
 // ─── Queries ─────────────────────────────────────────────────────────────────
 
+// Display info for the subscribed product. The Shop API has no productVariant(id)
+// query, so the backend returns it on CustomerSubscription and SubscriptionCheckout.
+const SUBSCRIPTION_VARIANT_FIELDS = `
+	id
+	name
+	sku
+	featuredAsset { preview }
+	customFields { slug }
+	product { name slug featuredAsset { preview } }
+`;
+
 const SUBSCRIPTION_PLAN_FIELDS = `
 	id
 	name
@@ -127,6 +155,10 @@ export const MY_SUBSCRIPTIONS_QUERY = `
 			pausedAt
 			pausedUntil
 			trialEndsAt
+			billingMode
+			recurringAmount
+			deliveryAddress { fullName streetLine1 streetLine2 city province phoneNumber }
+			productVariant { ${SUBSCRIPTION_VARIANT_FIELDS} }
 			cycles {
 				id
 				createdAt
@@ -141,18 +173,6 @@ export const MY_SUBSCRIPTIONS_QUERY = `
 	}
 `;
 
-export const SUBSCRIPTION_VARIANT_QUERY = `
-	query SubscriptionVariant($id: ID!) {
-		productVariant(id: $id) {
-			id
-			name
-			sku
-			featuredAsset { preview }
-			customFields { slug }
-			product { name slug featuredAsset { preview } }
-		}
-	}
-`;
 
 // ─── Mutations ───────────────────────────────────────────────────────────────
 
@@ -196,6 +216,115 @@ export interface SubscriptionRenewalOrder {
 export interface InitiateSubscriptionRenewalData {
 	initiateSubscriptionRenewal: SubscriptionRenewalOrder;
 }
+
+// ─── Per-product card subscription (SkipCash recurring) ─────────────────────
+// Separate from the cart: the backend builds its own order for the subscription,
+// so the customer's cart is never touched. Login required. Every amount here is
+// computed and locked by the server; the storefront only displays it.
+
+export type SubscriptionCheckoutState = "OPEN" | "PAYMENT_INITIATED" | "COMPLETED";
+
+export interface SubscriptionCheckout {
+	id: string;
+	orderCode: string;
+	state: SubscriptionCheckoutState;
+	productVariantId: string;
+	planId: string;
+	quantity: number;
+	currencyCode: string;
+	unitPriceWithTax: number;
+	subTotalWithTax: number;
+	shippingWithTax: number;
+	totalWithTax: number;
+	recurringAmount: number | null;
+	firstRenewalDate: string;
+	hasShippingAddress: boolean;
+	shippingMethodId: string | null;
+	productVariant: SubscriptionVariantInfo | null;
+}
+
+export interface SubscriptionCheckoutShippingMethod {
+	id: string;
+	code: string;
+	name: string;
+	description: string;
+	priceWithTax: number;
+}
+
+const SUBSCRIPTION_CHECKOUT_FIELDS = `
+	id
+	orderCode
+	state
+	productVariantId
+	planId
+	quantity
+	currencyCode
+	unitPriceWithTax
+	subTotalWithTax
+	shippingWithTax
+	totalWithTax
+	recurringAmount
+	firstRenewalDate
+	hasShippingAddress
+	shippingMethodId
+	productVariant { ${SUBSCRIPTION_VARIANT_FIELDS} }
+`;
+
+export const SUBSCRIPTION_CHECKOUT_QUERY = `
+	query SubscriptionCheckout($id: ID!) {
+		subscriptionCheckout(id: $id) { ${SUBSCRIPTION_CHECKOUT_FIELDS} }
+	}
+`;
+
+export const SUBSCRIPTION_CHECKOUT_SHIPPING_METHODS_QUERY = `
+	query SubscriptionCheckoutShippingMethods($id: ID!) {
+		subscriptionCheckoutShippingMethods(id: $id) { id code name description priceWithTax }
+	}
+`;
+
+export const START_SUBSCRIPTION_CHECKOUT_MUTATION = `
+	mutation StartSubscriptionCheckout($input: StartSubscriptionCheckoutInput!) {
+		startSubscriptionCheckout(input: $input) { ${SUBSCRIPTION_CHECKOUT_FIELDS} }
+	}
+`;
+
+export const SET_SUBSCRIPTION_CHECKOUT_ADDRESS_MUTATION = `
+	mutation SetSubscriptionCheckoutAddress($id: ID!, $addressId: ID!) {
+		setSubscriptionCheckoutAddress(id: $id, addressId: $addressId) { ${SUBSCRIPTION_CHECKOUT_FIELDS} }
+	}
+`;
+
+export const SET_SUBSCRIPTION_CHECKOUT_SHIPPING_METHOD_MUTATION = `
+	mutation SetSubscriptionCheckoutShippingMethod($id: ID!, $shippingMethodId: ID!) {
+		setSubscriptionCheckoutShippingMethod(id: $id, shippingMethodId: $shippingMethodId) { ${SUBSCRIPTION_CHECKOUT_FIELDS} }
+	}
+`;
+
+export const INITIATE_SUBSCRIPTION_PAYMENT_MUTATION = `
+	mutation InitiateSubscriptionPayment($id: ID!) {
+		initiateSubscriptionPayment(id: $id) { payUrl orderCode }
+	}
+`;
+
+export interface UpdateMySubscriptionAddressData {
+	updateMySubscriptionAddress: { id: string; state: SubscriptionState; deliveryAddress: SubscriptionAddress | null };
+}
+
+export const UPDATE_MY_SUBSCRIPTION_ADDRESS_MUTATION = `
+	mutation UpdateMySubscriptionAddress($id: ID!, $addressId: ID!) {
+		updateMySubscriptionAddress(id: $id, addressId: $addressId) {
+			id
+			state
+			deliveryAddress { fullName streetLine1 streetLine2 city province phoneNumber }
+		}
+	}
+`;
+
+export const REQUEST_SUBSCRIPTION_CARD_UPDATE_MUTATION = `
+	mutation RequestSubscriptionCardUpdate($id: ID!) {
+		requestSubscriptionCardUpdate(id: $id)
+	}
+`;
 
 export const INITIATE_SUBSCRIPTION_RENEWAL_MUTATION = `
 	mutation InitiateSubscriptionRenewal($subscriptionId: ID!, $cycleId: ID) {

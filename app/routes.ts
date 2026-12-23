@@ -47,6 +47,8 @@ const CONTENT_ROUTES: [path: string, file: string][] = [
 	["account/wellness", "routes/account.wellness.tsx"],
 	["account/subscriptions", "routes/account.subscriptions.tsx"],
 	["subscription-checkout", "routes/subscription-checkout.tsx"],
+	// Per-product card subscription (SkipCash recurring), separate from the cart.
+	["subscribe", "routes/subscribe.tsx"],
 ];
 
 export default [

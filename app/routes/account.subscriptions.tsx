@@ -3,21 +3,21 @@ import { redirect, useFetcher, useLocation } from "react-router";
 import Link from "~/components/LocaleLink";
 import type { Route } from "./+types/account.subscriptions";
 import { graphqlRequest } from "workers/graphqlClient";
-import { GET_CUSTOMER_PROFILE_QUERY, type CustomerProfileData } from "~/graphql/account";
+import { GET_CUSTOMER_PROFILE_QUERY, type CustomerProfileData, type CustomerAddress } from "~/graphql/account";
 import {
 	MY_SUBSCRIPTIONS_QUERY,
-	SUBSCRIPTION_VARIANT_QUERY,
 	type MySubscriptionsData,
 	type CustomerSubscription,
-	type SubscriptionPlan,
+	type SubscriptionAddress,
 	type SubscriptionState,
-	type SubscriptionVariantData,
 	type SubscriptionVariantInfo,
 } from "~/graphql/subscription";
 import AccountLayout from "~/layouts/AccountLayout";
-import { RefreshCw, Package, PauseCircle, PlayCircle, XCircle, Clock } from "lucide-react";
+import { vendureImageUrl } from "~/components/VendureImage";
+import { RefreshCw, Package, PauseCircle, PlayCircle, XCircle, Clock, MapPin, CreditCard } from "lucide-react";
 import { getLocaleFromPathname, localizePath, type Locale } from "~/lib/i18n";
 import { formatPrice } from "~/lib/currency";
+import { subscriptionIntervalLabel } from "~/lib/subscriptionInterval";
 
 export async function loader({ request, context }: Route.LoaderArgs) {
 	const env = context.cloudflare.env;
@@ -28,23 +28,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 		const { data: profileData } = await graphqlRequest<CustomerProfileData>(env, GET_CUSTOMER_PROFILE_QUERY, undefined, { request });
 		if (!profileData.activeCustomer) return redirect(localizePath("/", locale));
 
-		const { data: subsData } = await graphqlRequest<MySubscriptionsData>(env, MY_SUBSCRIPTIONS_QUERY, undefined, { request }).catch(() => ({ data: { mySubscriptions: [] } }));
+		const { data: subsData } = await graphqlRequest<MySubscriptionsData>(env, MY_SUBSCRIPTIONS_QUERY, undefined, { request, locale }).catch(() => ({ data: { mySubscriptions: [] as CustomerSubscription[] } }));
 		const subscriptions = subsData.mySubscriptions ?? [];
 
-		// CustomerSubscription only carries productVariantId — look up display
-		// info (name/image) for each distinct variant referenced.
-		const variantIds = [...new Set(subscriptions.map((s) => s.productVariantId))];
-		const variantEntries = await Promise.all(
-			variantIds.map(async (id) => {
-				try {
-					const { data } = await graphqlRequest<SubscriptionVariantData>(env, SUBSCRIPTION_VARIANT_QUERY, { id }, { request });
-					return [id, data.productVariant] as const;
-				} catch {
-					return [id, null] as const;
-				}
-			})
-		);
-		const variantsById = Object.fromEntries(variantEntries.filter((e): e is [string, SubscriptionVariantInfo] => e[1] !== null));
+		// The product's display info (name/image/slug) comes with each subscription.
+		const variantsById: Record<string, SubscriptionVariantInfo> = {};
+		for (const s of subscriptions) if (s.productVariant) variantsById[s.productVariantId] = s.productVariant;
 
 		const renewalError = new URL(request.url).searchParams.get("renewalError");
 
@@ -91,6 +80,17 @@ const COPY = {
 		cancelQuestion: "Cancel this subscription?",
 		keepIt: "Keep it",
 		confirmCancel: "Yes, cancel",
+		chargedEvery: (amount: string) => `${amount} charged automatically`,
+		deliverTo: "Deliver to",
+		changeAddress: "Change address",
+		chooseAddress: "Choose a saved address",
+		saveAddress: "Save",
+		saving: "Saving…",
+		noAddresses: "Add an address in My Addresses first.",
+		updateCard: "Update card",
+		openingCard: "Opening…",
+		cardNote: "Replacing the card costs a 5 QAR verification charge. Credit cards only (Visa, Mastercard, AMEX).",
+		paymentFailed: "Your last payment did not go through. Update your card to keep your deliveries coming.",
 	},
 	ar: {
 		title: "اشتراكاتي",
@@ -121,6 +121,17 @@ const COPY = {
 		cancelQuestion: "هل تريد إلغاء هذا الاشتراك؟",
 		keepIt: "الاحتفاظ به",
 		confirmCancel: "نعم، إلغاء",
+		chargedEvery: (amount: string) => `يتم خصم ${amount} تلقائيًا`,
+		deliverTo: "التوصيل إلى",
+		changeAddress: "تغيير العنوان",
+		chooseAddress: "اختر عنوانًا محفوظًا",
+		saveAddress: "حفظ",
+		saving: "جارٍ الحفظ…",
+		noAddresses: "أضف عنوانًا في صفحة عناويني أولًا.",
+		updateCard: "تحديث البطاقة",
+		openingCard: "جارٍ الفتح…",
+		cardNote: "يتطلب تغيير البطاقة رسوم تحقق بقيمة 5 ريالات. بطاقات الائتمان فقط (فيزا، ماستركارد، أمريكان إكسبريس).",
+		paymentFailed: "لم تتم عملية الدفع الأخيرة. حدّث بطاقتك لتستمر عمليات التوصيل.",
 	},
 } as const;
 
@@ -134,34 +145,6 @@ const STATE_COLORS: Record<string, string> = {
 	EXPIRED: "bg-gray-100 text-gray-500",
 };
 
-function intervalLabel(plan: SubscriptionPlan, locale: Locale) {
-	const n = plan.intervalCount;
-	const unitsEn: Record<SubscriptionPlan["interval"], [string, string]> = {
-		DAILY: ["day", "days"],
-		WEEKLY: ["week", "weeks"],
-		BIWEEKLY: ["2 weeks", "2 weeks"],
-		MONTHLY: ["month", "months"],
-		QUARTERLY: ["quarter", "quarters"],
-		SEMI_ANNUAL: ["6 months", "6 months"],
-		ANNUAL: ["year", "years"],
-	};
-	const unitsAr: Record<SubscriptionPlan["interval"], string> = {
-		DAILY: "يوم",
-		WEEKLY: "أسبوع",
-		BIWEEKLY: "أسبوعين",
-		MONTHLY: "شهر",
-		QUARTERLY: "ربع سنة",
-		SEMI_ANNUAL: "6 أشهر",
-		ANNUAL: "سنة",
-	};
-	if (locale === "ar") {
-		return n > 1 && plan.interval !== "BIWEEKLY" ? `${n} ${unitsAr[plan.interval]}` : unitsAr[plan.interval];
-	}
-	const [singular, plural] = unitsEn[plan.interval];
-	if (plan.interval === "BIWEEKLY" || plan.interval === "SEMI_ANNUAL") return plural;
-	return n > 1 ? `${n} ${plural}` : singular;
-}
-
 function formatDate(iso: string | null, locale: Locale) {
 	if (!iso) return "-";
 	return new Date(iso).toLocaleDateString(locale === "ar" ? "ar-QA" : "en-QA", { day: "numeric", month: "short", year: "numeric" });
@@ -169,38 +152,61 @@ function formatDate(iso: string | null, locale: Locale) {
 
 // ── Subscription card ────────────────────────────────────────────────────────
 
-function SubscriptionCard({ subscription, variant, vendureBase, locale, t }: { subscription: CustomerSubscription; variant: SubscriptionVariantInfo | undefined; vendureBase: string; locale: Locale; t: (typeof COPY)[Locale] }) {
+type CardFetcherData = {
+	subscription?: { state: SubscriptionState; nextBillingDate?: string | null; deliveryAddress?: SubscriptionAddress | null };
+	payUrl?: string;
+	error?: string;
+};
+
+function SubscriptionCard({ subscription, variant, addresses, vendureBase, locale, t }: { subscription: CustomerSubscription; variant: SubscriptionVariantInfo | undefined; addresses: CustomerAddress[]; vendureBase: string; locale: Locale; t: (typeof COPY)[Locale] }) {
 	const [state, setState] = useState<SubscriptionState>(subscription.state);
 	const [nextBillingDate, setNextBillingDate] = useState(subscription.nextBillingDate);
+	const [deliveryAddress, setDeliveryAddress] = useState(subscription.deliveryAddress);
 	const [confirmingCancel, setConfirmingCancel] = useState(false);
-	const fetcher = useFetcher<{ subscription?: { state: SubscriptionState; nextBillingDate?: string | null }; error?: string }>();
+	const [editingAddress, setEditingAddress] = useState(false);
+	const [addressId, setAddressId] = useState(addresses.find((a) => a.defaultShippingAddress)?.id ?? addresses[0]?.id ?? "");
+	const fetcher = useFetcher<CardFetcherData>();
 	const busy = fetcher.state !== "idle";
+	const pendingIntent = fetcher.json && typeof fetcher.json === "object" ? (fetcher.json as Record<string, string>)._intent : null;
 
 	useEffect(() => {
-		if (fetcher.state !== "idle" || !fetcher.data?.subscription) return;
-		setState(fetcher.data.subscription.state);
-		if (fetcher.data.subscription.nextBillingDate !== undefined) {
-			setNextBillingDate(fetcher.data.subscription.nextBillingDate ?? null);
+		if (fetcher.state !== "idle" || !fetcher.data) return;
+		// Update card: SkipCash's own page (the API route only passes on https URLs).
+		if (fetcher.data.payUrl) {
+			window.location.assign(fetcher.data.payUrl);
+			return;
 		}
+		const updated = fetcher.data.subscription;
+		if (!updated) return;
+		setState(updated.state);
+		if (updated.nextBillingDate !== undefined) setNextBillingDate(updated.nextBillingDate ?? null);
+		if (updated.deliveryAddress !== undefined) setDeliveryAddress(updated.deliveryAddress ?? null);
 		setConfirmingCancel(false);
+		setEditingAddress(false);
 	}, [fetcher.data, fetcher.state]);
 
-	function submit(intent: "pause" | "resume" | "cancel") {
-		fetcher.submit({ _intent: intent, id: subscription.id }, { method: "post", encType: "application/json", action: "/api/subscriptions" });
+	function submit(intent: "pause" | "resume" | "cancel" | "card" | "address", extra: Record<string, string> = {}) {
+		fetcher.submit({ _intent: intent, id: subscription.id, ...extra }, { method: "post", encType: "application/json", action: "/api/subscriptions" });
 	}
 
+	const isCard = subscription.billingMode === "GATEWAY";
 	const image = variant?.featuredAsset?.preview ?? variant?.product.featuredAsset?.preview ?? null;
 	const productHref = variant ? `/products/${variant.customFields?.slug ?? variant.product.slug}` : "#";
-	const canPauseOrCancel = state === "ACTIVE" || state === "TRIAL" || state === "PAST_DUE";
-	const canResume = state === "PAUSED";
+	// Card subscriptions are charged by SkipCash on a fixed schedule: no pause, cancel anytime.
+	const canCancel = state === "ACTIVE" || state === "TRIAL" || state === "PAST_DUE";
+	const canPause = !isCard && canCancel;
+	const canResume = !isCard && state === "PAUSED";
+	const canManageCard = isCard && (state === "ACTIVE" || state === "PAST_DUE");
 	const cyclesCompleted = Math.max(0, subscription.currentCycleNumber - 1);
+	const amount = isCard && subscription.recurringAmount !== null ? subscription.recurringAmount : subscription.unitPrice * subscription.quantity;
+	const addressText = deliveryAddress ? [deliveryAddress.fullName, deliveryAddress.streetLine1, deliveryAddress.streetLine2, deliveryAddress.city].filter(Boolean).join(", ") : null;
 
 	return (
 		<div className="bg-white rounded-2xl shadow-sm p-5">
 			<div className="flex items-start gap-4">
 				<Link to={productHref} className="w-16 h-16 rounded-xl border border-gray-100 overflow-hidden bg-gray-50 shrink-0">
 					{image ? (
-						<img src={`${vendureBase}${image.replace(/\\/g, "/")}?preset=thumb`} alt="" className="w-full h-full object-cover" />
+						<img src={vendureImageUrl(image, vendureBase, { preset: "thumb", format: "webp" })} alt="" className="w-full h-full object-cover" />
 					) : (
 						<div className="w-full h-full flex items-center justify-center">
 							<Package size={20} className="text-gray-300" />
@@ -215,7 +221,7 @@ function SubscriptionCard({ subscription, variant, vendureBase, locale, t }: { s
 								{variant?.product.name ?? subscription.plan.name}
 							</Link>
 							<p className="text-xs text-gray-500 mt-0.5">
-								{t.every} {intervalLabel(subscription.plan, locale)} · {t.qty} {subscription.quantity}
+								{t.every} {subscriptionIntervalLabel(subscription.plan, locale)} · {t.qty} {subscription.quantity}
 							</p>
 						</div>
 						<span className={`text-xs font-medium px-2.5 py-1 rounded-full shrink-0 ${STATE_COLORS[state] ?? "bg-gray-100 text-gray-600"}`}>{t.stateLabels[state] ?? state}</span>
@@ -231,16 +237,56 @@ function SubscriptionCard({ subscription, variant, vendureBase, locale, t }: { s
 							)}
 							{cyclesCompleted > 0 && <p>{t.cyclesCompleted(cyclesCompleted)}</p>}
 						</div>
-						<p className="text-sm font-semibold text-gray-900">{formatPrice(subscription.unitPrice * subscription.quantity, subscription.currencyCode, locale)}</p>
+						<div className="text-end">
+							<p className="text-sm font-semibold text-gray-900">{formatPrice(amount, subscription.currencyCode, locale)}</p>
+							{isCard && <p className="text-[11px] text-gray-500">{t.chargedEvery(formatPrice(amount, subscription.currencyCode, locale))}</p>}
+						</div>
 					</div>
 
-					{(canPauseOrCancel || canResume) && (
-						<div className="flex items-center gap-4 mt-3 pt-3 border-t border-gray-100">
+					{isCard && state === "PAST_DUE" && <p className="mt-3 text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2">{t.paymentFailed}</p>}
+
+					{isCard && addressText && (
+						<p className="mt-3 flex items-start gap-1.5 text-xs text-gray-600">
+							<MapPin size={12} className="shrink-0 mt-0.5" />
+							<span>
+								{t.deliverTo}: {addressText}
+							</span>
+						</p>
+					)}
+
+					{editingAddress && (
+						<div className="mt-3 flex flex-wrap items-center gap-2">
+							{addresses.length === 0 ? (
+								<Link to="/account/addresses" className="text-xs font-medium text-emerald-700 hover:underline">
+									{t.noAddresses}
+								</Link>
+							) : (
+								<>
+									<select value={addressId} onChange={(e) => setAddressId(e.target.value)} aria-label={t.chooseAddress} className="text-xs border border-gray-300 rounded-lg px-2 py-1.5 max-w-full">
+										{addresses.map((a) => (
+											<option key={a.id} value={a.id}>
+												{[a.fullName, a.streetLine1, a.city].filter(Boolean).join(", ")}
+											</option>
+										))}
+									</select>
+									<button type="button" disabled={busy || !addressId} onClick={() => submit("address", { addressId })} className="text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg px-3 py-1.5 disabled:opacity-50">
+										{busy && pendingIntent === "address" ? t.saving : t.saveAddress}
+									</button>
+									<button type="button" onClick={() => setEditingAddress(false)} className="text-xs font-medium text-gray-500 hover:underline">
+										{t.keepIt}
+									</button>
+								</>
+							)}
+						</div>
+					)}
+
+					{(canCancel || canResume) && (
+						<div className="flex items-center gap-4 mt-3 pt-3 border-t border-gray-100 flex-wrap">
 							{confirmingCancel ? (
 								<div className="flex items-center gap-3 text-xs">
 									<span className="text-gray-500">{t.cancelQuestion}</span>
 									<button type="button" onClick={() => submit("cancel")} disabled={busy} className="font-medium text-red-600 hover:underline disabled:opacity-50">
-										{busy ? t.cancelling : t.confirmCancel}
+										{busy && pendingIntent === "cancel" ? t.cancelling : t.confirmCancel}
 									</button>
 									<button type="button" onClick={() => setConfirmingCancel(false)} className="font-medium text-gray-500 hover:underline">
 										{t.keepIt}
@@ -248,23 +294,37 @@ function SubscriptionCard({ subscription, variant, vendureBase, locale, t }: { s
 								</div>
 							) : (
 								<>
-									{canPauseOrCancel && (
+									{canPause && (
 										<button type="button" onClick={() => submit("pause")} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-amber-700 transition-colors disabled:opacity-50">
-											<PauseCircle size={14} /> {busy ? t.pausing : t.pause}
+											<PauseCircle size={14} /> {busy && pendingIntent === "pause" ? t.pausing : t.pause}
 										</button>
 									)}
 									{canResume && (
 										<button type="button" onClick={() => submit("resume")} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-emerald-700 transition-colors disabled:opacity-50">
-											<PlayCircle size={14} /> {busy ? t.resuming : t.resume}
+											<PlayCircle size={14} /> {busy && pendingIntent === "resume" ? t.resuming : t.resume}
 										</button>
 									)}
-									<button type="button" onClick={() => setConfirmingCancel(true)} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-red-600 transition-colors disabled:opacity-50">
-										<XCircle size={14} /> {t.cancel}
-									</button>
+									{canManageCard && (
+										<>
+											<button type="button" onClick={() => setEditingAddress(true)} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-emerald-700 transition-colors disabled:opacity-50">
+												<MapPin size={14} /> {t.changeAddress}
+											</button>
+											<button type="button" onClick={() => submit("card")} disabled={busy} title={t.cardNote} className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-emerald-700 transition-colors disabled:opacity-50">
+												<CreditCard size={14} /> {busy && pendingIntent === "card" ? t.openingCard : t.updateCard}
+											</button>
+										</>
+									)}
+									{canCancel && (
+										<button type="button" onClick={() => setConfirmingCancel(true)} disabled={busy} className="flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-red-600 transition-colors disabled:opacity-50">
+											<XCircle size={14} /> {t.cancel}
+										</button>
+									)}
 								</>
 							)}
 						</div>
 					)}
+
+					{canManageCard && <p className="text-[11px] text-gray-400 mt-2">{t.cardNote}</p>}
 
 					{fetcher.data?.error && <p className="text-xs text-red-600 mt-2">{fetcher.data.error}</p>}
 				</div>
@@ -308,7 +368,7 @@ export default function SubscriptionsPage({ loaderData }: Route.ComponentProps) 
 				) : (
 					<div className="space-y-3">
 						{subscriptions.map((sub) => (
-							<SubscriptionCard key={sub.id} subscription={sub} variant={variantsById[sub.productVariantId]} vendureBase={vendureBase} locale={locale} t={t} />
+							<SubscriptionCard key={sub.id} subscription={sub} variant={variantsById[sub.productVariantId]} addresses={customer.addresses ?? []} vendureBase={vendureBase} locale={locale} t={t} />
 						))}
 					</div>
 				)}

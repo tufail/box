@@ -44,7 +44,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   // ── login ───────────────────────────────────────────────────────────────────
   if (intent === "login") {
     const { username, password, redirect: returnTo } = body as { username: string; password: string; redirect?: string };
-    const safeRedirect = returnTo && returnTo.startsWith("/") ? returnTo : "/";
+    // Same-site paths only: "//host" and "/\host" are treated as other sites by browsers.
+    const safeRedirect = returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.startsWith("/\\") ? returnTo : "/";
     try {
       const { data, token } = await graphqlRequest<{
         login: { __typename: string; id?: string; identifier?: string; errorCode?: string; message?: string };

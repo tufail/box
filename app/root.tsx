@@ -286,7 +286,8 @@ export default function App() {
 	// stripLocalePrefix first — otherwise this never matches on Arabic pages,
 	// since /ar/checkout starts with "/ar/", not "/checkout".
 	const bareRoutePath = stripLocalePrefix(location.pathname);
-	const isCheckoutRoute = bareRoutePath.startsWith("/checkout") || bareRoutePath.startsWith("/order-confirmation");
+	// /subscribe is the per-product subscription checkout: same bare checkout layout.
+	const isCheckoutRoute = bareRoutePath.startsWith("/checkout") || bareRoutePath.startsWith("/order-confirmation") || bareRoutePath === "/subscribe";
 
 	// A deploy replaces the hashed build files (/assets/*.js). A tab opened before it still points at
 	// the old ones, so the next lazy route chunk 404s and the navigation breaks until a manual refresh.

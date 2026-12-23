@@ -174,11 +174,12 @@ export async function action({ request, context }: Route.ActionArgs) {
     }
 
     // Default: add to cart
-    const { productVariantId, quantity, subscriptionPlanId } = body as unknown as AddToCartVariables & { subscriptionPlanId?: string };
+    // Subscriptions no longer go through the cart (see routes/subscribe.tsx), so a
+    // subscription plan id is never passed on to the cart line.
+    const { productVariantId, quantity } = body as unknown as AddToCartVariables;
     const addVars = {
       productVariantId: String(productVariantId),
       quantity: Number(quantity),
-      customFields: subscriptionPlanId ? { subscriptionPlanId: String(subscriptionPlanId) } : undefined,
     };
     let { data, token } = await graphqlRequest<AddToCartResult, AddToCartVariables>(env, ADD_TO_CART_MUTATION, addVars, { request });
     if (data.addItemToOrder.__typename === "OrderModificationError") {

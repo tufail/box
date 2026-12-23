@@ -119,7 +119,8 @@ const PDP_COPY = {
 		saveAmount: (amount: string) => `Save ${amount}`,
 		deliverEvery: "Deliver Every",
 		recommended: "(recommended)",
-		skipModifyCancel: "Skip, modify or cancel at any time",
+		skipModifyCancel: "Price locked. Cancel anytime. Paid by credit card (Visa, Mastercard, AMEX).",
+		subscribeNow: "Subscribe",
 		oneTimePurchase: "One-Time Purchase",
 		freeTrialDays: (n: number) => `Includes a ${n}-day free trial`,
 	},
@@ -196,7 +197,8 @@ const PDP_COPY = {
 		saveAmount: (amount: string) => `وفّر ${amount}`,
 		deliverEvery: "التوصيل كل",
 		recommended: "(موصى به)",
-		skipModifyCancel: "يمكنك التخطي أو التعديل أو الإلغاء في أي وقت",
+		skipModifyCancel: "السعر ثابت. يمكنك الإلغاء في أي وقت. الدفع ببطاقة ائتمان (فيزا، ماستركارد، أمريكان إكسبريس).",
+		subscribeNow: "اشترك",
 		oneTimePurchase: "شراء لمرة واحدة",
 		freeTrialDays: (n: number) => `يشمل تجربة مجانية لمدة ${n} يومًا`,
 	},
@@ -1329,10 +1331,13 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			.then((r) => r.json() as Promise<{ plans: SubscriptionPlan[] }>)
 			.then((d) => {
 				if (cancelled) return;
-				const plans = (d.plans ?? []).filter((p) => p.isActive);
+				// Card subscriptions have no free trial (the backend refuses trial plans).
+				const plans = (d.plans ?? []).filter((p) => p.isActive && p.trialDays === 0);
 				setSubscriptionPlans(plans);
 				setSelectedPlanId(plans[0]?.id ?? null);
-				setPurchaseType(plans.length > 0 ? "subscribe" : "once");
+				// One-time stays the default: subscribing needs a login and a credit card,
+				// so it is always the customer's explicit choice.
+				setPurchaseType("once");
 			})
 			.catch(() => {
 				if (cancelled) return;
@@ -1387,13 +1392,19 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 	const discountPct = hasDiscount ? Math.round(100 - (price! / rrp!) * 100) : 0;
 	const inStock = activeVariant ? isInStock(activeVariant.stockLevel) : false;
 	// Shared by the buy box button and the mobile sticky bar.
+	// Subscribe & Save is its own checkout, never a cart line: the button sends the
+	// customer to /subscribe, which asks them to log in first and keeps their choice.
+	const subscribing = purchaseType === "subscribe" && !!selectedPlanId && subscriptionPlans.some((p) => p.id === selectedPlanId);
 	const addToCart = () => {
 		if (!activeVariant || !inStock) return;
-		const payload: { productVariantId: string; quantity: number; subscriptionPlanId?: string } = { productVariantId: activeVariant.id, quantity: qty };
-		if (purchaseType === "subscribe" && selectedPlanId) payload.subscriptionPlanId = selectedPlanId;
-		cartFetcher.submit(payload, { method: "POST", action: "/api/cart", encType: "application/json" });
+		if (subscribing) {
+			const params = new URLSearchParams({ variantId: activeVariant.id, planId: selectedPlanId!, qty: String(Math.min(10, qty)) });
+			window.location.assign(localizePath(`/subscribe?${params.toString()}`, locale));
+			return;
+		}
+		cartFetcher.submit({ productVariantId: activeVariant.id, quantity: qty }, { method: "POST", action: "/api/cart", encType: "application/json" });
 	};
-	const cartButtonLabel = cartFetcher.state !== "idle" ? t.adding : cartFeedback === "success" ? t.addedToCart : cartFeedback === "error" ? t.failedTryAgain : t.addToCart;
+	const cartButtonLabel = subscribing ? t.subscribeNow : cartFetcher.state !== "idle" ? t.adding : cartFeedback === "success" ? t.addedToCart : cartFeedback === "error" ? t.failedTryAgain : t.addToCart;
 	// Mobile "Order by WhatsApp": prefilled chat with the picked item, quantity, price and page link.
 	const whatsappOrderHref = `https://wa.me/${WHATSAPP_NUMBER.replace(/\D/g, "")}?text=${encodeURIComponent(
 		t.whatsappOrderMessage(variantDisplayTitle(activeVariant) || product.name, qty, price !== null ? formatCurrency(price, currencyCode, locale) : "", canonicalUrl),
@@ -1956,46 +1967,40 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 									<div className="flex flex-col gap-3">
 										{subscriptionPlans.length > 0 && (
 											<div className="w-full max-w-xl mx-auto">
-												<div className="flex justify-between items-center mb-3">
-													<h3 className="text-sm font-black tracking-wider text-gray-800 uppercase">{t.selectFrequency}</h3>
-												</div>
 
 												<div className="flex flex-col gap-3">
-													<div onClick={() => setPurchaseType("subscribe")} className={`relative cursor-pointer rounded-xl border p-4 transition-colors duration-150 ${purchaseType === "subscribe" ? "border-primary ring-1 ring-lime-400" : "border-gray-300"}`}>
-														{price !== null && subscribePrice !== null && <span className="absolute -top-3 end-4 bg-lime-300 text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">{t.saveAmount(formatCurrency(price - subscribePrice, activeVariant?.currencyCode ?? "QAR", locale))}</span>}
-														<div className="flex items-start gap-3">
-															<div className="mt-1 shrink-0 flex items-center justify-center w-5 h-5 rounded-full border border-gray-400 bg-white">{purchaseType === "subscribe" && <div className="w-3 h-3 rounded-full bg-lime-500" />}</div>
-
-															<div className="w-full">
-																<div className="flex justify-between items-baseline">
-																	<div className="flex items-center gap-1.5 font-bold text-gray-900 text-sm">{t.subscribeAndSave}</div>
-																	{price !== null && subscribePrice !== null && (
-																		<div className="text-right">
-																			<div className="text-xs text-gray-500 line-through font-medium">{formatCurrency(price, activeVariant?.currencyCode ?? "QAR", locale)}</div>
-																			<div className="text-lg font-extrabold text-orange-500 leading-tight">{formatCurrency(subscribePrice, activeVariant?.currencyCode ?? "QAR", locale)}</div>
-																		</div>
-																	)}
-																</div>
-
-																<div className="mt-4 bg-stone-100 border border-gray-300 rounded-xl p-3 relative">
-																	<label className="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1">{t.deliverEvery}</label>
-																	<PlanFrequencySelect plans={subscriptionPlans} value={selectedPlanId} onChange={setSelectedPlanId} disabled={purchaseType !== "subscribe"} locale={locale} recommendedLabel={t.recommended} />
-																</div>
-
-																{selectedPlan && selectedPlan.trialDays > 0 && <p className="text-xs text-emerald-600 mt-2 font-medium">{t.freeTrialDays(selectedPlan.trialDays)}</p>}
-
-																<p className="text-xs text-gray-500 mt-3 italic">{t.skipModifyCancel}</p>
+													<div onClick={() => setPurchaseType("subscribe")} className={`relative min-w-0 cursor-pointer rounded-xl border p-3.5 transition-colors duration-150 ${purchaseType === "subscribe" ? "border-primary ring-1 ring-lime-400" : "border-gray-300"}`}>
+														{price !== null && subscribePrice !== null && <span className="absolute -top-3 end-3 whitespace-nowrap bg-lime-300 text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">{t.saveAmount(formatCurrency(price - subscribePrice, activeVariant?.currencyCode ?? "QAR", locale))}</span>}
+														{/* Radio, name and price stay on one line; the frequency picker and the
+														    note use the card's full width instead of sitting indented under the radio. */}
+														<div className="flex items-center justify-between gap-2">
+															<div className="flex items-center gap-2.5 min-w-0">
+																<div className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full border border-gray-400 bg-white">{purchaseType === "subscribe" && <div className="w-3 h-3 rounded-full bg-lime-500" />}</div>
+																<span className="font-bold text-gray-900 text-[13px] min-[380px]:text-sm whitespace-nowrap">{t.subscribeAndSave}</span>
 															</div>
+															{price !== null && subscribePrice !== null && (
+																<div className="shrink-0 text-end whitespace-nowrap leading-tight">
+																	<div className="text-xs text-gray-500 line-through font-medium">{formatCurrency(price, activeVariant?.currencyCode ?? "QAR", locale)}</div>
+																	<div className="text-base font-extrabold text-orange-500">{formatCurrency(subscribePrice, activeVariant?.currencyCode ?? "QAR", locale)}</div>
+																</div>
+															)}
 														</div>
+
+														<div className="mt-3 bg-stone-100 border border-gray-300 rounded-xl px-3 py-2.5 relative">
+															<label className="block text-[10px] font-black tracking-widest text-gray-500 uppercase mb-1">{t.deliverEvery}</label>
+															<PlanFrequencySelect plans={subscriptionPlans} value={selectedPlanId} onChange={setSelectedPlanId} disabled={purchaseType !== "subscribe"} locale={locale} recommendedLabel={t.recommended} />
+														</div>
+
+														<p className="text-xs text-gray-500 mt-2.5 italic">{t.skipModifyCancel}</p>
 													</div>
 
-													<div onClick={() => setPurchaseType("once")} className={`cursor-pointer rounded-xl border p-4 bg-stone-100 transition-colors duration-150 ${purchaseType === "once" ? "border-lime-100 ring-1 ring-lime-500" : "border-gray-300"}`}>
+													<div onClick={() => setPurchaseType("once")} className={`cursor-pointer rounded-xl border px-3.5 py-3.5 bg-stone-100 transition-colors duration-150 ${purchaseType === "once" ? "border-lime-100 ring-1 ring-lime-500" : "border-gray-300"}`}>
 														<div className="flex items-center justify-between gap-3">
 															<div className="flex items-center gap-3">
 																<div className="shrink-0 flex items-center justify-center w-5 h-5 rounded-full border border-gray-400 bg-white">{purchaseType === "once" && <div className="w-3 h-3 rounded-full bg-lime-500" />}</div>
-																<span className="font-bold text-gray-900 text-sm">{t.oneTimePurchase}</span>
+																<span className="font-semibold text-gray-900 text-[13px] min-[380px]:text-sm whitespace-nowrap">{t.oneTimePurchase}</span>
 															</div>
-															<span className="font-extrabold text-gray-900 text-base">{price !== null ? formatCurrency(price, activeVariant?.currencyCode ?? "QAR", locale) : "-"}</span>
+															<span className="shrink-0 whitespace-nowrap font-extrabold text-gray-900 text-base">{price !== null ? formatCurrency(price, activeVariant?.currencyCode ?? "QAR", locale) : "-"}</span>
 														</div>
 													</div>
 												</div>
@@ -2230,15 +2235,25 @@ export default function ProductDetailPage({ loaderData }: Route.ComponentProps) 
 			<div className="md:hidden h-20" aria-hidden="true" />
 			<div className={`md:hidden fixed inset-x-0 bottom-0 z-40 bg-white border-t border-gray-200 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3 transition-transform duration-200 ${buyCtaVisible ? "translate-y-full pointer-events-none" : "translate-y-0"}`} aria-hidden={buyCtaVisible}>
 				<div className="min-w-0 shrink-0">
-					<div className="text-lg font-black text-black leading-tight">{price !== null ? formatCurrency(price, currencyCode, locale) : fromPrice !== null ? t.fromPrice(formatCurrency(fromPrice, currencyCode, locale)) : "-"}</div>
-					{hasDiscount && rrp !== null && <div className="text-xs text-gray-400 line-through">{formatCurrency(rrp, currencyCode, locale)}</div>}
+					{subscribing && subscribePrice !== null && price !== null ? (
+						// Subscribe & Save selected: show what the customer will actually pay.
+						<>
+							<div className="text-lg font-black text-orange-500 leading-tight">{formatCurrency(subscribePrice, currencyCode, locale)}</div>
+							<div className="text-xs text-gray-400 line-through">{formatCurrency(price, currencyCode, locale)}</div>
+						</>
+					) : (
+						<>
+							<div className="text-lg font-black text-black leading-tight">{price !== null ? formatCurrency(price, currencyCode, locale) : fromPrice !== null ? t.fromPrice(formatCurrency(fromPrice, currencyCode, locale)) : "-"}</div>
+							{hasDiscount && rrp !== null && <div className="text-xs text-gray-400 line-through">{formatCurrency(rrp, currencyCode, locale)}</div>}
+						</>
+					)}
 				</div>
 				{!noSelection && inStock ? (
-					<button disabled={cartFetcher.state !== "idle"} onClick={addToCart} tabIndex={buyCtaVisible ? -1 : 0} className={`flex-1 text-white font-bold text-base py-3 rounded-full transition-colors ${cartButtonColor}`}>
+					<button disabled={cartFetcher.state !== "idle"} onClick={addToCart} tabIndex={buyCtaVisible ? -1 : 0} className={`flex-1 max-w-[50%] ms-auto text-white font-bold text-base py-3 rounded-full transition-colors ${cartButtonColor}`}>
 						{cartButtonLabel}
 					</button>
 				) : (
-					<button onClick={() => buyCtaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} tabIndex={buyCtaVisible ? -1 : 0} className="flex-1 text-white font-bold text-base py-3 rounded-full bg-gray-400">
+					<button onClick={() => buyCtaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} tabIndex={buyCtaVisible ? -1 : 0} className="flex-1 max-w-[50%] ms-auto text-white font-bold text-base py-3 rounded-full bg-gray-400">
 						{noSelection ? t.selectAnOption : t.outOfStock}
 					</button>
 				)}
